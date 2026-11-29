@@ -98,6 +98,23 @@ func TestAuthorityWriteFailureDoesNotReportRotation(t *testing.T) {
 	}
 }
 
+func TestStoredPairClosesOnlyAnOpenedDirectory(t *testing.T) {
+	t.Parallel()
+	if err := (storedPair{}).close(); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := securefile.OpenDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr := (storedPair{dir: dir}).close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if closeErr := dir.Close(); !errors.Is(closeErr, fs.ErrClosed) {
+		t.Fatalf("closed directory reported %v, want ErrClosed", closeErr)
+	}
+}
+
 func openProject(t *testing.T) (string, *securefile.Dir) {
 	t.Helper()
 	path := t.TempDir()

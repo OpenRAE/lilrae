@@ -40,6 +40,16 @@ func TestOwnershipRefusesAnotherUsersDirectoryAndFile(t *testing.T) {
 	wantReason(t, CheckFileOwner(file, false), ReasonWrongOwner)
 }
 
+func TestOwnerCheckRefusesUntrustedDirectoryMode(t *testing.T) {
+	t.Parallel()
+	root, dir := newTree(t)
+	if err := dir.CheckOwner(0o022); err != nil {
+		t.Fatal(err)
+	}
+	chmodPath(t, root, ".", 0o770)
+	wantReason(t, dir.CheckOwner(0o022), ReasonNotPrivate)
+}
+
 // chmodPath sets the mode of name below root, and restores 0700 at the end of
 // the test so that the cleanup can remove the tree.
 func chmodPath(t *testing.T, root, name string, mode fs.FileMode) {
