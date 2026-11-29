@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"syscall"
 	"time"
 
 	"github.com/OpenRAE/lilrae/internal/digest"
@@ -150,7 +151,7 @@ func openBundle(ctx context.Context, project *securefile.Dir, requests []Request
 
 func openConfig(ctx context.Context, project *securefile.Dir, forWrite bool) (*securefile.Dir, error) {
 	dir, err := project.Subdir(configDirectory)
-	if errors.Is(err, fs.ErrNotExist) && forWrite {
+	if forWrite && directoryMissing(err) {
 		if cause := bundleCancellation(ctx); cause != nil {
 			return nil, cause
 		}
@@ -182,7 +183,7 @@ func openPair(ctx context.Context, parent *securefile.Dir, path string, files pa
 
 func openDirectory(parent *securefile.Dir, path string, forWrite bool) (*securefile.Dir, error) {
 	dir, err := parent.Subdir(path)
-	if errors.Is(err, fs.ErrNotExist) && forWrite {
+	if forWrite && directoryMissing(err) {
 		dir, err = parent.MakeSubdir(path)
 	}
 	if err != nil {
@@ -205,10 +206,15 @@ func checkDirectory(dir *securefile.Dir, forWrite bool) error {
 }
 
 func directoryError(err error, forWrite bool) error {
-	if !forWrite && errors.Is(err, fs.ErrNotExist) {
+	if !forWrite && directoryMissing(err) {
 		return bounded(ErrInconsistent, err)
 	}
 	return bounded(ErrAccess, err)
+}
+
+func directoryMissing(err error) bool {
+	// Windows also matches ErrNotExist for an existing non-directory entry.
+	return errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }
 
 func (b *bundleFiles) close() error {

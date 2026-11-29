@@ -152,7 +152,7 @@ func TestPEMParsing(t *testing.T) {
 	}
 }
 
-func TestMappedIPv6FromExistingBundleIsReused(t *testing.T) {
+func TestLegacyMappedIPv6SANIsReplaced(t *testing.T) {
 	t.Parallel()
 	_, project := openProject(t)
 	at := testInstant()
@@ -171,16 +171,22 @@ func TestMappedIPv6FromExistingBundleIsReused(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile.ExtraExtensions = []pkix.Extension{{Id: asn1.ObjectIdentifier{2, 5, 29, 17}, Value: names}}
-	leaf, err := issue(profile, root, 1024)
+	key, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // G403: short-lived test fixture.
 	if err != nil {
 		t.Fatal(err)
 	}
+	der, err := x509.CreateCertificate(rand.Reader, profile, root.cert, &key.PublicKey, root.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := pair{cert: &x509.Certificate{Raw: der}, key: key}
 	storeTestPair(t, project, Directory, caFiles(), root)
 	storeTestPair(t, project, Directory+"/app", serviceFiles(), leaf)
 	requests := []Request{{Service: "app", Hosts: []string{address}}}
+	requireEnsure(t, project, requests, at, true)
+	if actual := readCert(t, project, Directory+"/app/"+serviceCertFile); actual.Equal(leaf.cert) {
+		t.Fatal("Ensure reused a leaf with a legacy mapped IP SAN")
+	}
 	requireEvidence(t, project, requests, at, root.cert)
 	requireEnsure(t, project, requests, at, false)
-	if actual := readCert(t, project, Directory+"/app/"+serviceCertFile); !actual.Equal(leaf.cert) {
-		t.Fatal("Ensure replaced an equivalent mapped IP SAN")
-	}
 }

@@ -116,7 +116,7 @@ Deployment owns dependent refresh and listener readiness.
 | Root with a matching key but missing CA constraints, incompatible signing usage, or an invalid self-signature | The Python pair check could accept it. Replacing the managed root reissues all requested leaves. |
 | Correctly signed leaf with a disallowed usage, unhandled critical extension, or failed path constraint | The Python checks could accept it. Replace the affected leaf under the retained root. Go treats absent EKU as unrestricted. SOC leaves must permit digital signatures. |
 | Signature, issuer encoding, or parse shape that Go refuses | Go rejects weak signatures, different encoded issuer names, and trailing PEM material. A failed CA check replaces the authority. A failed leaf check replaces that leaf. |
-| DNS and IP identity | Go keeps exact DNS membership and compares IP address values. Equivalent IPv6 spellings can reuse a leaf. Go accepts mapped or unmapped IPv4 SANs and issues unmapped IPv4 SANs. |
+| DNS and IP identity | Go keeps exact DNS membership and compares IP address values. Equivalent IPv6 spellings can reuse a leaf. Go issues mapped IPv4 requests as four-byte IPv4 SANs. It rejects a stored 16-byte mapped SAN, so issuance replaces the leaf. |
 | Unsafe path or access failure | Refuse a link, special file, foreign owner, or read failure. Rotate an owned pair if its key was exposed or its certificate was writable by others. Missing, invalid, and oversized PEM material also triggers renewal. |
 
 ## Data flows
@@ -170,6 +170,7 @@ Avoid duplicate certificate checks, schemas, exception types, lifecycle loops, a
 `_soc_ca_chain.py` and `tests/test_soc_ca.py` supply the acceptance and rejection inventory.
 
 Go tests reproduce the stored PEM and mapped IP forms that Python writes.
+They check that issuance replaces a leaf whose mapped IP SAN Go cannot parse.
 Go evidence covers invalid roots, wrong signatures and usages, mismatched pairs, missing names, and the exact renewal boundary.
 It also covers rejected output shapes, safe mode and path handling, selective rotation, partial writes, and public-only evidence.
 
