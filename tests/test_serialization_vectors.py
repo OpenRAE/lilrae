@@ -10,14 +10,14 @@ expected bytes, because a vector can hold a synthetic secret.
 from __future__ import annotations
 
 import hashlib
-import importlib
 import json
 import math
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from datetime import date, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -57,13 +57,13 @@ from aptl.core.deployment._compose_resource_ownership import (
     OwnershipConflictError,
     WorkspaceOwnership,
 )
+from aptl.core.env import load_dotenv
 from aptl.core.evidence.records import derive_evidence_record_id
 from aptl.core.evidence_bundle import verify as bundle_verify
 from aptl.core.evidence_bundle.envelope import BundleEnvelopeV1
 from aptl.core.evidence_bundle.projections import parquet as parquet_projection
 from aptl.core.experiment import resolver, spec_loading
 from aptl.core.experiment.capture_registry import (
-    CaptureLimits,
     CaptureVisibility,
     CollectorRegistration,
 )
@@ -237,7 +237,6 @@ def _collector_registration_digest(case_input: object) -> dict[str, str]:
         if isinstance(value, list):
             fields[name] = frozenset(value)
     fields["visibility_class"] = CaptureVisibility(fields["visibility_class"])
-    fields["limits"] = CaptureLimits(**fields["limits"])
     return {"text": CollectorRegistration(**fields).effective_config_digest()}
 
 
@@ -388,6 +387,15 @@ def _flag_token(case_input: object) -> dict[str, object]:
     return {"value": verify_token(case_input["token"], case_input["key"])}
 
 
+def _project_dotenv(case_input: object) -> dict[str, object]:
+    if not isinstance(case_input, str):
+        raise TypeError("the project dotenv vector requires text")
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / ".env"
+        path.write_bytes(case_input.encode("utf-8"))
+        return {"value": load_dotenv(path)}
+
+
 def _tuples(value: object) -> object:
     """Return value with each list turned into a tuple, as the trial model holds them."""
 
@@ -445,6 +453,7 @@ SCHEMES: dict[str, Callable[[object], dict[str, object]]] = {
     "yaml-compose-loader": _yaml_loader(
         lambda text: yaml.load(text, Loader=compose_override._ComposeLoader)
     ),
+    "project-dotenv": _project_dotenv,
     "experiment-yaml-preflight": _experiment_yaml_preflight,
     "strict-json": _strict_json,
     "seat-launch-bytes": _seat_launch_bytes,
@@ -453,24 +462,6 @@ SCHEMES: dict[str, Callable[[object], dict[str, object]]] = {
     "parquet-canonical-json": _parquet_canonical_json,
     **OWNER_SCHEMES,
 }
-
-
-def _adapter_schemes() -> dict[str, Callable[[object], dict[str, object]]]:
-    """Return the schemes that the test package of each pack adapter binds.
-
-    Generic tests name no pack (#1700), so the harness finds these modules by
-    their path: ``tests/<adapter>/serialization_owner_schemes.py``.
-    """
-    schemes: dict[str, Callable[[object], dict[str, object]]] = {}
-    for path in sorted((ROOT / "tests").glob("*/serialization_owner_schemes.py")):
-        module = importlib.import_module(f"tests.{path.parent.name}.serialization_owner_schemes")
-        duplicates = set(module.OWNER_SCHEMES) & (set(SCHEMES) | set(schemes))
-        assert not duplicates, f"{path.parent.name} binds a scheme twice"
-        schemes.update(module.OWNER_SCHEMES)
-    return schemes
-
-
-SCHEMES.update(_adapter_schemes())
 
 
 def _corpus_files() -> list[Path]:
@@ -482,10 +473,20 @@ def _corpus(path: Path) -> dict[str, object]:
     return loads_strict(path.read_bytes())
 
 
-def _cases() -> list[tuple[str, str, dict[str, object]]]:
+def corpus_schemes() -> set[str]:
+    """Return the scheme of each vector file."""
+
+    return {str(_corpus(path)["scheme"]) for path in _corpus_files()}
+
+
+def corpus_cases(schemes: Collection[str]) -> list[tuple[str, str, dict[str, object]]]:
+    """Return the cases of each vector file whose scheme is in schemes."""
+
     cases = []
     for path in _corpus_files():
         corpus = _corpus(path)
+        if corpus["scheme"] not in schemes:
+            continue
         for case in corpus["cases"]:
             cases.append((corpus["scheme"], case["id"], case))
     return cases
@@ -498,7 +499,6 @@ def test_each_corpus_file_is_well_formed() -> None:
         corpus = _corpus(path)
         assert set(corpus) == {"corpus", "scheme", "version", "owner", "cases"}, path.name
         assert corpus["corpus"] == 1, path.name
-        assert corpus["scheme"] in SCHEMES, path.name
         assert path.name == f"{corpus['scheme']}.json", path.name
         assert corpus["cases"], path.name
         ids = [case["id"] for case in corpus["cases"]]
@@ -518,18 +518,20 @@ def _matches(result: object, expect: object) -> bool:
     return json.dumps(result, sort_keys=True) == json.dumps(expect, sort_keys=True)
 
 
-@pytest.mark.parametrize(
-    ("scheme", "case_id", "case"),
-    _cases(),
-    ids=[f"{scheme}/{case_id}" for scheme, case_id, _case in _cases()],
-)
-def test_vector(scheme: str, case_id: str, case: dict[str, object]) -> None:
+def check_vector(
+    schemes: Mapping[str, Callable[[object], dict[str, object]]],
+    scheme: str,
+    case_id: str,
+    case: dict[str, object],
+) -> None:
+    """Fail when the owner of scheme does not give the result of the case."""
+
     problem = None
     try:
         case_input = bytes.fromhex(case["input_hex"]) if "input_hex" in case else _decode(case["input"])
         expect = case["expect"]
         try:
-            result = SCHEMES[scheme](case_input)
+            result = schemes[scheme](case_input)
         except Rejected as rejection:
             result = {"reject": rejection.stage}
         matches = _matches(result, expect)
@@ -544,6 +546,20 @@ def test_vector(scheme: str, case_id: str, case: dict[str, object]) -> None:
     # Compare without an assertion diff: a vector can hold a synthetic secret.
     if not matches:
         pytest.fail(f"{scheme}/{case_id}: the owner result differs from the vector", pytrace=False)
+
+
+# The tests of an adapter check the vectors that its owner code defines and
+# that each vector file has exactly one scheme owner.
+_GENERIC_CASES = corpus_cases(SCHEMES)
+
+
+@pytest.mark.parametrize(
+    ("scheme", "case_id", "case"),
+    _GENERIC_CASES,
+    ids=[f"{scheme}/{case_id}" for scheme, case_id, _case in _GENERIC_CASES],
+)
+def test_vector(scheme: str, case_id: str, case: dict[str, object]) -> None:
+    check_vector(SCHEMES, scheme, case_id, case)
 
 
 def test_vector_comparison_keeps_json_types_apart() -> None:

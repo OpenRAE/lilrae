@@ -75,21 +75,39 @@ code. The [RAES consumer inventory](raes-consumer-inventory.md) lists the RAES
 and env-packs names that LilRAE uses, and the upstream issue that owns each
 capability in Go.
 
+[Go range runtime architecture](go-range-runtime.md) defines the runtime owner and recovery.
+[Go range runtime security](go-range-runtime-security.md) defines caller identity, authorization, and credential flow.
+
 ## Preflights
 
 These links lead to design constraints and historical records.
 A preflight records a source revision and proposed work; it does not establish delivery or installed qualification.
 Current explanations and successor ADRs determine which design remains applicable.
 
-
 - [Issue #1707 Admitted Participant Smoke Providers](issue-1707-participant-smoke-provider-preflight.md)
 - [Issue #1705 TechVault Capture Context](issue-1705-techvault-capture-context-preflight.md)
 - [Issue #1705 TechVault Capture Context Design](issue-1705-techvault-capture-context-design.md)
 - [Issue #1689 Native Acquisition Phase](issue-1689-native-acquisition-phase-preflight.md)
 - [Issue #1421 RPT Capture](issue-1421-rpt-capture-preflight.md)
+- [Issue #1779 Merge of dev into go-cutover after #1763 Design](issue-1779-dev-sync-design.md)
+- [Issue #1758 Merge of dev into go-cutover Design](issue-1758-dev-sync-design.md)
+- [Issue #1747 Configuration Design](issue-1747-go-config-design.md)
+- [Issue #1748 Project State and Lifecycle Locks Design](issue-1748-go-project-state-design.md)
+- [Issue #1748 Project State and Lifecycle Lock Preflight](issue-1748-project-state-preflight.md)
+- [Issue #1749 Project Environment and Credential Sources](issue-1749-go-env-credentials-design.md)
+- [Issue #1750 SOC Certificate Verification and Issuance Design](issue-1750-go-soc-certificates-design.md)
+- [Issue #1751 SSH Design](issue-1751-go-ssh-design.md)
+- [Issue #1559 Configuration, State, and Key Material Design](issue-1559-go-config-state-keys-design.md)
+- [Issue #1559 Configuration and Trust Boundaries (CLI-007)](issue-1559-config-trust-preflight.md)
+- [Issue #1559 Strict Configuration Validation (CLI-002)](issue-1559-strict-config-preflight.md)
+- [Issue #1559 INF-005 Certificate Generation](issue-1559-inf-005-preflight.md)
+- [Issue #1559 Wazuh TLS Preflight](issue-1559-wazuh-tls-preflight.md)
+- [Issue #1559 SEC-005 Credential Isolation](issue-1559-sec-005-credential-isolation-preflight.md)
+- [Issue #1559 Configuration, Environment, State, and Keys](issue-1559-config-state-keys-preflight.md)
 - [Issue #1605 Contained Files Design](issue-1605-securefile-design.md)
 - [Issue #1606 Clock and Deadline Waits Design](issue-1606-clock-wait-design.md)
 - [Issue #1604 Canonical Forms and Digests Design](issue-1604-canonical-digest-design.md)
+- [Issue #1559 Environment Credentials (INF-006)](issue-1559-env-credentials-preflight.md)
 - [Issue #1557 Go Foundation Preflight](issue-1557-go-foundation-preflight.md)
 - [Issue #1557 Go Foundation Design](issue-1557-go-foundation-design.md)
 - [Issue #1556 RAES Go Boundary Preflight](issue-1556-raes-go-boundary-preflight.md)

@@ -152,8 +152,6 @@ nav:
       - Release candidate e23fec55: testing/issue-956-candidate-e23fec55-manual-qa.md
     - Root Compose declarations: reference/compose-topology.md
     - Design-check contracts: reference/design-check-tools.md
-    - Conformance Inventory: reference/conformance-inventory.md
-    - Serialization Schemes: reference/serialization-schemes.md
     - Containment interface: reference/containment-interface.md
     - Containment case ledger: security/containment-case-ledger.md
     - ADR format: reference/architecture-decisions.md
@@ -224,6 +222,35 @@ nav:
       - "Issue #1705 TechVault Capture Context Design": architecture/issue-1705-techvault-capture-context-design.md
       - "Issue #1689 Native Acquisition Phase": architecture/issue-1689-native-acquisition-phase-preflight.md
       - "Issue #1584 Go Cutover Branch Preflight": architecture/issue-1584-go-cutover-preflight.md
+      - "Issue #1583 Architecture Model Preflight": architecture/issue-1583-architecture-model-preflight.md
+      - "Issue #1583 Architecture Model Design": architecture/issue-1583-architecture-model-design.md
+      - "Issue #1552 Go Architecture Preflight": architecture/issue-1552-go-architecture-preflight.md
+      - "Issue #1553 Go Toolchain Preflight": architecture/issue-1553-go-toolchain-preflight.md
+      - "Issue #1553 Go Toolchain Design": architecture/issue-1553-go-toolchain-design.md
+      - "Issue #1554 Conformance Preflight": architecture/issue-1554-conformance-preflight.md
+      - "Issue #1554 Conformance Design": architecture/issue-1554-conformance-design.md
+      - "Issue #1555 Serialization Vectors Preflight": architecture/issue-1555-serialization-vectors-preflight.md
+      - "Issue #1555 Serialization Vectors Design": architecture/issue-1555-serialization-vectors-design.md
+      - "Issue #1556 RAES Go Boundary Preflight": architecture/issue-1556-raes-go-boundary-preflight.md
+      - "Issue #1557 Go Foundation Preflight": architecture/issue-1557-go-foundation-preflight.md
+      - "Issue #1557 Go Foundation Design": architecture/issue-1557-go-foundation-design.md
+      - "Issue #1604 Canonical Forms and Digests Design": architecture/issue-1604-canonical-digest-design.md
+      - "Issue #1606 Clock and Deadline Waits Design": architecture/issue-1606-clock-wait-design.md
+      - "Issue #1605 Contained Files Design": architecture/issue-1605-securefile-design.md
+      - "Issue #1559 Configuration and Trust Boundaries Preflight": architecture/issue-1559-config-trust-preflight.md
+      - "Issue #1559 Configuration, Environment, State, and Keys Preflight": architecture/issue-1559-config-state-keys-preflight.md
+      - "Issue #1559 Strict Configuration Validation Preflight": architecture/issue-1559-strict-config-preflight.md
+      - "Issue #1559 Environment Credentials Preflight": architecture/issue-1559-env-credentials-preflight.md
+      - "Issue #1559 SEC-005 Credential Isolation Preflight": architecture/issue-1559-sec-005-credential-isolation-preflight.md
+      - "Issue #1559 INF-005 Certificate Generation Preflight": architecture/issue-1559-inf-005-preflight.md
+      - "Issue #1559 Wazuh TLS Preflight": architecture/issue-1559-wazuh-tls-preflight.md
+      - "Issue #1559 Configuration, State, and Key Material Design": architecture/issue-1559-go-config-state-keys-design.md
+      - "Issue #1747 Configuration Design": architecture/issue-1747-go-config-design.md
+      - "Issue #1748 Project State and Lifecycle Locks Design": architecture/issue-1748-go-project-state-design.md
+      - "Issue #1748 Project State and Lifecycle Lock Preflight": architecture/issue-1748-project-state-preflight.md
+      - "Issue #1749 Project Environment and Credential Sources": architecture/issue-1749-go-env-credentials-design.md
+      - "Issue #1750 SOC Certificate Verification and Issuance Design": architecture/issue-1750-go-soc-certificates-design.md
+      - "Issue #1751 SSH Design": architecture/issue-1751-go-ssh-design.md
       - "Issue #1510 Code Quality Architecture Preflight": architecture/issue-1510-code-quality-preflight.md
       - "Issue #1372 Capture Spec Version Preflight": architecture/issue-1372-capture-spec-version-preflight.md
       - "Issue #1121 Pack Boundary Preflight": architecture/issue-1121-pack-boundary-preflight.md
@@ -281,6 +308,8 @@ nav:
     - TechVault OSINT Readiness: reference/techvault-osint-readiness.md
     - Experiment Runs: reference/experiment-runs.md
     - Portable Evidence Bundle Export: reference/evidence-bundle-export.md
+    - Conformance Inventory: reference/conformance-inventory.md
+    - Serialization Schemes: reference/serialization-schemes.md
   - Explanation:
     - "Issue #976 Samba NT ACL Store Design": architecture/issue-976-samba-acl-store-design.md
     - "Issue #976 Service Capability Preflight": architecture/issue-976-service-capability-preflight.md
@@ -291,6 +320,10 @@ nav:
     - Execution boundaries: getting-started/execution-boundaries.md
     - Scenario environment and Docker authority: getting-started/environment-bindings.md
     - Overview: architecture/index.md
+    - Go Architecture: architecture/go-architecture.md
+    - Go Range Runtime: architecture/go-range-runtime.md
+    - Go Range Runtime Security: architecture/go-range-runtime-security.md
+    - RAES Consumer Inventory: architecture/raes-consumer-inventory.md
     - Documentation authority: architecture/documentation-boundaries.md
     - Trial serving: architecture/trial-serving.md
     - Interrupted trial recovery: architecture/interrupted-trial-recovery.md
@@ -303,23 +336,6 @@ nav:
     - Shared containment wrapper: architecture/containment-wrapper.md
     - CI verification: architecture/ci-verification.md
     - Design-check tools: architecture/design-checks.md
-    - Go Architecture: architecture/go-architecture.md
-    - RAES Consumer Inventory: architecture/raes-consumer-inventory.md
-    - "Issue #1583 Architecture Model Preflight": architecture/issue-1583-architecture-model-preflight.md
-    - "Issue #1583 Architecture Model Design": architecture/issue-1583-architecture-model-design.md
-    - "Issue #1552 Go Architecture Preflight": architecture/issue-1552-go-architecture-preflight.md
-    - "Issue #1553 Go Toolchain Preflight": architecture/issue-1553-go-toolchain-preflight.md
-    - "Issue #1553 Go Toolchain Design": architecture/issue-1553-go-toolchain-design.md
-    - "Issue #1554 Conformance Preflight": architecture/issue-1554-conformance-preflight.md
-    - "Issue #1554 Conformance Design": architecture/issue-1554-conformance-design.md
-    - "Issue #1555 Serialization Vectors Preflight": architecture/issue-1555-serialization-vectors-preflight.md
-    - "Issue #1555 Serialization Vectors Design": architecture/issue-1555-serialization-vectors-design.md
-    - "Issue #1556 RAES Go Boundary Preflight": architecture/issue-1556-raes-go-boundary-preflight.md
-    - "Issue #1557 Go Foundation Preflight": architecture/issue-1557-go-foundation-preflight.md
-    - "Issue #1557 Go Foundation Design": architecture/issue-1557-go-foundation-design.md
-    - "Issue #1604 Canonical Forms and Digests Design": architecture/issue-1604-canonical-digest-design.md
-    - "Issue #1606 Clock and Deadline Waits Design": architecture/issue-1606-clock-wait-design.md
-    - "Issue #1605 Contained Files Design": architecture/issue-1605-securefile-design.md
     - "Issue #1510 Code Quality Architecture Design": architecture/issue-1510-code-quality-design.md
     - "Issue #1372 Capture Spec Version Design": architecture/issue-1372-capture-spec-version-design.md
     - Pack Boundary: architecture/pack-boundary-design.md
@@ -399,12 +415,14 @@ nav:
     - ADR-062 LilRAE Name and Naming Convention: adrs/adr-062-lilrae-name-and-naming-convention.md
     - ADR-063 Remove TheHive and Cortex: adrs/adr-063-remove-thehive-and-cortex.md
     - ADR-064 Layered Architecture and Code Conventions: adrs/adr-064-layered-architecture-and-code-conventions.md
-    - ADR-066 Runtime Readback Reports Realized State: adrs/adr-066-runtime-readback-reports-realized-state.md
+    - ADR-065 Go Implementation, Architecture Model, and Engineering Standards: adrs/adr-065-go-implementation-and-engineering-standards.md
+    - ADR-066 Descriptor Walk for Contained Files on Unix: adrs/adr-066-descriptor-walk-for-contained-files.md
     - ADR-067 Admitted Participant Smoke Providers: adrs/adr-067-admitted-participant-smoke-providers.md
     - ADR-068 Merge Queue for the dev Branch: adrs/adr-068-dev-merge-queue.md
     - ADR-069 Shared Containment Wrapper: adrs/adr-069-shared-containment-wrapper.md
-    - ADR-070 Go Implementation, Architecture Model, and Engineering Standards: adrs/adr-070-go-implementation-and-engineering-standards.md
-    - ADR-071 Descriptor Walk for Contained Files on Unix: adrs/adr-071-descriptor-walk-for-contained-files.md
+    - ADR-071 Runtime Readback Reports Realized State: adrs/adr-071-runtime-readback-reports-realized-state.md
+    - ADR-072 One Live RAE Owner per Range: adrs/adr-072-one-live-rae-owner-per-range.md
+    - ADR-073 Read-Only Project Credential Sources: adrs/adr-073-read-only-project-credential-sources.md
 
 extra:
   social:

@@ -3,7 +3,7 @@
 This note sets boundaries for SYS-009 and Go port 07. It is not an
 implementation plan or evidence of a passed design check. Inspection used
 `f573683d1` on `1558-go-secret-redaction`. The Go redactor does not exist yet.
-[ADR-070](../adrs/adr-070-go-implementation-and-engineering-standards.md),
+[ADR-065](../adrs/adr-065-go-implementation-and-engineering-standards.md),
 [ADR-029](../adrs/adr-029-control-plane-secret-handling.md), and the
 [#1510 preflight](issue-1510-code-quality-preflight.md) govern.
 
@@ -74,7 +74,7 @@ Paths below are relative to `src/aptl`, except where stated otherwise.
 | Authorized terminal handles | `workbench/mcp_results.py::redact_mcp_result` owns the exception for the admitted `aptl-red` session tools. It restores only validated handle fields, allowed modes, typed rows, and nonnegative integer counts after redaction. Retain its ASCII handle limit, traversal rejection, server/tool scope, and ordinary credential filtering. This projection belongs to the later boundary port; the generic package must still classify `session` keys as sensitive. Never treat a schema-valid handle as proof of authorization. |
 | Config and environment | `core/config.py::AptlConfig`, `core/env.py::EnvVars`, MCP common `config.ts::loadLabConfig`, `core/_credential_sources.py::EnvironmentGrant`, and `core/deployment/_environment_bindings.py` own shapes, placeholders, and exact source grants. No redaction config key, environment lookup, or automatic secret discovery belongs in the engine. Existing env names retain their spelling. |
 | OS and transports | `utils/curl_safe.py`, the deployment boundary, and the Go foundation contracts keep secrets outside process argv, preserve TLS/SSH verification, and bound operations. A later redaction call cannot undo process-list exposure. Do not add a redaction subprocess, RPC service, temporary payload file, shell invocation, or new transport. |
-| Parsers and values | `internal/canonical` owns strict JSON and canonical forms. Reuse its value model and applicable mechanisms rather than creating another JSON framework. First-party ingress remains bounded and strict under ADR-070. Embedded diagnostic JSON has a different compatibility contract; see the unresolved differences below. Do not JSON-marshal arbitrary DTOs by reflection or silently convert exact integers to floats. |
+| Parsers and values | `internal/canonical` owns strict JSON and canonical forms. Reuse its value model and applicable mechanisms rather than creating another JSON framework. First-party ingress remains bounded and strict under ADR-065. Embedded diagnostic JSON has a different compatibility contract; see the unresolved differences below. Do not JSON-marshal arbitrary DTOs by reflection or silently convert exact integers to floats. |
 | Persistence and evidence | `core/runstore.py` already redacts structured JSON/JSONL writes; opaque writes and copies do not. `core/evidence/_persist.py` applies admitted redaction policy before content addressing. Reuse contained file access and private modes through `internal/securefile` in later ports. Preserve retained-byte digests, source-chain digests, redaction disclosures, and semantic qualification as distinct concepts. Archives package safe content; export must not be the first sanitization point. Binary pcaps are not text-redaction inputs. |
 | Observability and errors | `utils/logging.py` configures logging but does not sanitize it. `core/telemetry_export.py` and MCP common `telemetry-export.ts` sanitize the final exporter view, including automatic exception data. `traceToolCall` and ADR-027's post-tool hook remain additional boundaries. Later Go callers use explicit `slog` loggers and existing result/error envelopes. Redact before truncating or serializing free-form text; preserve protocol and typed attribute shapes. Never log raw causes, parser errors, validation input, payload diffs, or stacks. No new error hierarchy or exporter is needed. |
 
@@ -97,7 +97,9 @@ immutability rule; its conflicting wording must not guide the port.
   `passed`; TypeScript does not, and the corpus has no case for it. Preserve
   Python's existing qualification outcome for the Python port contract. Do not
   silently align the TypeScript release or claim complete language parity.
-  A behavior correction belongs in a separate bug issue, per the milestone.
+  Resolution: #1741 and #1759 fixed the leaks that the port review found in
+  both releases and added corpus cases. The remaining TypeScript differences
+  leak no credential.
 - **Embedded JSON is not first-party admission.** Python accepts duplicate names
   and non-finite constants inside diagnostic strings and reserializes them;
   `canonical.DecodeStrict` rejects both. Python also preserves object insertion
@@ -108,15 +110,13 @@ immutability rule; its conflicting wording must not guide the port.
   compatibility seam needs an explicit design, not relaxed ingress parsing or
   a second ad hoc serializer. A decoder failure must not return unchecked raw
   secrets or expose its input in an error.
-- **Bounds are behavior.** Keep the depth-100 subtree marker and the existing
-  64-KiB command-scan threshold. Its measurement uses the transformed string,
-  and Python counts characters rather than Go bytes or JavaScript code units.
-  RE2 does not bound recursive decoding, allocations, or repeated scans. The
-  current oversized-input path skips command passes: a baseline probe leaves
-  an oversized `hydra -p` value unchanged. Do not call this universally
-  fail-closed or silently remove the threshold during the port. Record this
-  security gap separately and resolve its disposition before claiming the
-  SYS-009 invariant. Test below, at, and above the threshold.
+- **Bounds are behavior.** Keep the depth-100 subtree marker and the 64-KiB
+  command-scan windows. The length counts code points of the transformed
+  string, not Go bytes or JavaScript code units. RE2 does not bound recursive
+  decoding, allocations, or repeated scans. Resolution: before #1741, a longer
+  string skipped the command passes, so an oversized `hydra -p` value stayed
+  visible. #1741 scans each window in Python and TypeScript, and the Go port
+  copies the windows. Test below, at, and above the window size.
 - **Tool context changes meaning.** Preserve numeric password versus port,
   hash versus HTTP header, LDAP password versus wordlist, bare username versus
   credential pair, URLs, impacket positional targets, quoted option text,

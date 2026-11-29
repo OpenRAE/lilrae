@@ -1,4 +1,4 @@
-# The architecture of the LilRAE Go code (ADR-070). tools/cmd/archcheck checks
+# The architecture of the LilRAE Go code (ADR-065). tools/cmd/archcheck checks
 # the repository and each design note against this model. A change here is an
 # architecture decision: record it in the design note of the issue.
 version: 1
@@ -117,9 +117,13 @@ components:
     layer: foundation
     responsibility: Sends bounded HTTP requests with caller-supplied trust and classified outcomes.
     packages: [internal/httpclient]
+  - name: certificate-verification
+    layer: foundation
+    responsibility: Verifies X.509 certificate material against caller-supplied trust, time, purpose, and identities.
+    packages: [internal/certverify]
   - name: secure-file
     layer: foundation
-    responsibility: Opens, writes, and removes files below a trusted directory without following links, with final file modes.
+    responsibility: Resolves a trusted directory path and manages files below it without following links, with explicit modes and owner access.
     packages: [internal/securefile]
     modules: [golang.org/x/sys]
   - name: file-lock
@@ -128,12 +132,52 @@ components:
     packages: [internal/filelock]
     uses: [deadline-wait]
     modules: [golang.org/x/sys]
+  - name: configuration
+    layer: core
+    responsibility: Decodes, validates, finds, and migrates the aptl.json project configuration.
+    packages: [internal/config]
+    uses: [canonical-forms, secure-file]
+    test_modules: [github.com/google/go-cmp]
+  - name: project-state
+    layer: core
+    responsibility: Names the .aptl project state layout, finds the lifecycle project root, and takes the lifecycle locks.
+    packages: [internal/projectstate]
+    uses: [configuration, secure-file, file-lock]
+  - name: project-environment
+    layer: core
+    responsibility: Reads the project .env file and resolves explicitly selected environment credentials in memory.
+    packages: [internal/projectenv]
+    uses: [configuration, secure-file]
+    modules: [github.com/compose-spec/compose-go/v2, github.com/sirupsen/logrus]
+  - name: soc-ca
+    layer: core
+    responsibility: Issues, renews, and checks the local SOC certificate bundle and its public evidence.
+    packages: [internal/socca]
+    uses: [certificate-verification, digest, secure-file]
+  - name: ssh-material
+    layer: core
+    responsibility: Generates SSH client keys, prepares public authorization files, and stores SSH server host key pins.
+    packages: [internal/sshkeys]
+    uses: [project-state, secure-file, file-lock]
+    modules: [golang.org/x/crypto]
   - name: secret-redaction
     layer: core
     responsibility: Redacts credentials from values before a boundary serializes them.
     packages: [internal/redaction]
     uses: [canonical-forms]
     test_modules: [github.com/google/go-cmp]
+  - name: ssh-client
+    layer: adapters
+    responsibility: Connects to lab SSH servers for startup capture and verifies server identity for sessions.
+    packages: [internal/sshclient]
+    uses: [ssh-material]
+    modules: [golang.org/x/crypto]
+  - name: ssh-startup
+    layer: application
+    responsibility: Collects SSH host keys from admitted endpoints and publishes one startup snapshot.
+    packages: [internal/sshstartup]
+    uses: [ssh-material]
+    modules: [golang.org/x/crypto]
   - name: conformance-suite
     layer: tools
     responsibility: Runs the black-box contract cases against an installed lilrae binary.
@@ -168,7 +212,7 @@ rules:
     and record it in the design note.
   forbidden-module: >-
     Use a module that the model permits for the component (see the dependency
-    table of ADR-070), or add the module to the component through a recorded
+    table of ADR-065), or add the module to the component through a recorded
     model change.
   unresolved-import: >-
     Require the module in go.mod with go get, or correct the import path.

@@ -15,10 +15,10 @@ model_changes:
 # Issue #1558: Go secret redaction design
 
 This design implements the [redaction preflight](issue-1558-go-secret-redaction-preflight.md).
-ADR-070, ADR-029, and the [foundation design](issue-1557-go-foundation-design.md) apply.
-The contract is the Python redactor on `dev` after #1741:
+ADR-065, ADR-029, and the [foundation design](issue-1557-go-foundation-design.md) apply.
+The contract is the Python redactor on `dev` after #1741 and #1759:
 `utils/redaction.py`, its `_redaction_*` modules, and `core/mcp_results.py`.
-#1741 closed the leaks that the preflight found, in Python and TypeScript.
+#1741 and #1759 closed the leaks that the port review found, in Python and TypeScript.
 Thus Go copies one fixed contract, and the TypeScript differences that remain leak no credential.
 
 ## Component
@@ -103,7 +103,7 @@ It rejects control characters in strings, a byte order mark, and other whitespac
 It keeps the member order.
 A lone surrogate is held as WTF-8 bytes until the writer escapes it again.
 
-This reader is not first-party input under ADR-070.
+This reader is not first-party input under ADR-065.
 It sanitizes text that any producer wrote.
 If Go rejects JSON that Python accepts, the text rules see `"password":"x"`, and the quote before the colon stops the key and value rule, so the value leaks.
 `canonical.DecodeStrict` rejects duplicates and `NaN` and loses order, so it cannot serve this path.
@@ -181,6 +181,6 @@ A secret that crosses two output frames is a caller concern: this package redact
 
 The model change and the generated diagram describe the package dependency.
 The data flow and the threat table describe the redaction boundary.
-No ADR changes: core holds policies under ADR-070, and its rule on input that an external system owns covers the embedded-JSON reader.
+No ADR changes: core holds policies under ADR-065, and its rule on input that an external system owns covers the embedded-JSON reader.
 No deployment diagram changes, because the package makes no service.
 The architecture model and the existing CI gates are the policy checks.

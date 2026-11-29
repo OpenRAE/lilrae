@@ -16,6 +16,31 @@ They do not establish current interface support or installed qualification.
 The [Wazuh Reference](../components/wazuh-siem.md) describes maintained use.
 The record's status and amendments still determine its decision scope.
 
+## Current scope and Go port interpretation
+
+[ADR-063](adr-063-remove-thehive-and-cortex.md) retires TheHive and Cortex.
+References below to those products describe historical consumers, not a
+requirement to restore them. SEC-006 covers the retained MISP and Shuffle
+consumers. One SOC CA does not replace Wazuh's separate INF-005 authority.
+
+For Go, [ADR-065](adr-065-go-implementation-and-engineering-standards.md)
+replaces the Python and TypeScript mechanisms named below. Issue #1559 owns
+the lab CA contract and one certificate verification boundary using
+`crypto/x509`. Generation, reuse checks, deployment validation, and desktop
+identity checks must use that boundary without losing their distinct policies.
+Ordinary HTTPS handshakes retain standard `crypto/tls` verification through
+`internal/httpclient`; do not add a parallel handshake verifier. Keep the
+desktop check of the exact issued leaf in addition to chain and hostname
+verification. Renewal eligibility remains separate from current validity.
+
+Issue #1570 owns service-specific generation and delivery integration.
+Admitted pack outputs and authored hosts supply certificate requests through
+`derive_soc_service_certs` today. The fallback registry is not scenario
+authority. Keep subjects, SANs, formats, and output protection explicit at the
+owner boundary; do not copy product or scenario dispatch into foundation.
+The [#1559 preflight](../architecture/issue-1559-config-state-keys-preflight.md)
+records the cross-cutting obligations and compatibility limits.
+
 ## Context
 
 SEC-006 requires MISP, TheHive, Cortex, and Shuffle to serve certificates
@@ -174,6 +199,21 @@ Loopback binding is a network guardrail, not a substitute for authentication,
 TLS verification, generated-secret handling, or least-privilege Docker
 orchestration. A scoped Docker socket proxy is a separate shared API-boundary design. Per-service volume changes cannot replace that design and verification.
 
+## Wazuh Verification Amendment
+
+SEC-009 replaces SEC-004 (issue #1767). The lab Wazuh CA of INF-005 signs the
+indexer and manager API certificates. Both certificates also name `localhost`
+and `127.0.0.1`, because host-run clients use the loopback publications. The
+manager API serves the generated manager certificate, not its self-signed
+certificate.
+
+`mcp-wazuh`, `mcp-indexer`, `mcp-network`, and the host-side readiness probes
+verify TLS against the lab Wazuh CA. `aptl-mcp-common` has no agent that
+disables certificate verification, and it refuses a configuration with
+`verify_ssl: false`. This amendment supersedes the Wazuh allowance of the
+Decision section and the non-goal about local-debug insecure overrides for MCP
+clients. The INF-005 chain stays, so the non-goal about that chain still applies.
+
 ## Non-Goals
 
 - Do not redesign the Docker Compose deployment model or introduce a second
@@ -181,7 +221,7 @@ orchestration. A scoped Docker socket proxy is a separate shared API-boundary de
 - Do not replace Wazuh's existing INF-005 certificate chain unless explicitly
   required by a separate Wazuh-focused requirement.
 - Do not remove the explicit local-debug insecure overrides; make them opt-in
-  and narrow.
+  and narrow. The Wazuh Verification Amendment removes them for MCP clients.
 - Do not move SOC API keys or private key material from `.env` / generated
   state into `aptl.json`, MCP JSON config, README snippets, or run artifacts.
 - Do not make collector persistence, OTel tracing, or export packaging the

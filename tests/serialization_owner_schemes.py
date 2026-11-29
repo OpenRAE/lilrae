@@ -1,7 +1,5 @@
 """The owner schemes of the serialization vectors (#1555).
 
-The schemes of a pack adapter are in ``tests/<adapter>/`` (#1700).
-
 Each function calls one owner in ``src`` with a vector input and returns its
 result in the form that ``test_serialization_vectors.py`` compares. An owner
 here applies its own rule: a name, an identifier, a digest input, or a
@@ -11,6 +9,7 @@ and the hash that the owners share.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 from collections.abc import Callable
@@ -102,8 +101,6 @@ class Rejected(Exception):
         self.stage = stage
 
 
-
-
 def _binding_post_state_digest(case_input: dict) -> dict[str, str]:
     return {"text": binding_post_state_digest(SimpleNamespace(**case_input))}
 
@@ -159,10 +156,6 @@ def _ssh_key_fingerprint(case_input: dict) -> dict[str, str]:
         return {"text": key_fingerprint(case_input["public_key"])}
     except ValueError as exc:
         raise Rejected("validate") from exc
-
-
-
-
 
 
 def _trial_id_and_seed(case_input: dict) -> dict[str, object]:
@@ -298,8 +291,6 @@ def _readiness_challenge(case_input: dict) -> dict[str, str]:
     return {"hex": data.hex()}
 
 
-
-
 def _runtime_evidence_json(case_input: object) -> dict[str, str]:
     try:
         return {"hex": lilrae_runtime_evidence._json_bytes(case_input).hex()}
@@ -369,8 +360,6 @@ def _operator_groups(case_input: dict) -> dict[str, object]:
             raise Rejected("validate") from exc
         (path,) = (root / ".aptl/lifecycle/operator-groups-v1").iterdir()
         return {"value": {"name": path.name, "hex": path.read_bytes().hex()}}
-
-
 
 
 def _compose_ownership_override(case_input: dict) -> dict[str, object]:
@@ -496,10 +485,6 @@ def _capture_plan(case_input: dict) -> dict[str, object]:
             "plan_id": plan.plan_id,
         }
     }
-
-
-
-
 
 
 def _crossing_policies(case_input: dict) -> dict[str, object]:

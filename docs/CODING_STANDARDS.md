@@ -36,7 +36,7 @@ When an issue completes the refactor of a package or a module:
 
 ## Go Code
 
-[ADR-070](adrs/adr-070-go-implementation-and-engineering-standards.md) defines
+[ADR-065](adrs/adr-065-go-implementation-and-engineering-standards.md) defines
 the architecture, the architecture model, the design step, the style, and the
 gates of the Go implementation. Apply it to all Go code. ADR-064 stays in force
 for the Python code until Go port 31 removes that code.
@@ -88,9 +88,11 @@ in this list:
 Reuse existing libraries, configuration, validators, and runtime boundaries.
 Keep changes small and readable. Update documentation with changed behavior.
 Select verification by behavior and risk; adequate existing tests are sufficient.
+
 Remove redundant or obsolete tests. Test counts and coverage percentages do not
 justify duplication. Preserve secret handling and project ownership checks.
 
 Follow the [contribution guide](https://github.com/OpenRAE/lilrae/blob/dev/CONTRIBUTING.md)
-for targeted local checks and staged hygiene. CI/CD owns full suites, coverage,
+for staged hygiene.
+Use [Verify a change](testing/index.md) for targeted tests in CI or an approved isolated VM. CI/CD owns full suites, coverage,
 prose, builds, and clean lab lifecycle qualification.

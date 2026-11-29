@@ -12,10 +12,10 @@ the owners and their facts without a fixed string list:
 
 It scans the generic paths in :data:`COVERED` and reports each match by path
 and fact kind, never by value. #1273 covers the participant desktop, the rule
-tools, and the account providers, including the generic core directory. #1700
-covers the tests of generic code; tests of the adapter or the released pack
-live in :data:`ADAPTER_TESTS`, which the check does not scan. #1553 adds the
-Go source of the ADR-070 layout, where a pack identifier is also a finding.
+tools, and the account providers, including the generic core directory. #1553
+adds the Go source of the ADR-065 layout, where a pack identifier is also a
+finding. #1700 covers the tests of generic code; tests of the adapter or the
+released pack live in :data:`ADAPTER_TESTS`, which the check does not scan.
 
 Usage: ``python tools/check_pack_boundary.py [root] [--pack-directory ID=PATH]``
 """
@@ -192,7 +192,7 @@ def findings(
 
 
 def _checks_identifiers(relative: str) -> bool:
-    """Generic Python code, its tests, and Go code must not name an owner pack."""
+    """Generic code and tests must not name an owner pack or its modules."""
     return relative.startswith(_IDENTIFIER_PATHS) or relative.endswith(".go")
 
 

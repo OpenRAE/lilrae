@@ -614,7 +614,7 @@ _GO_GATE_JOBS = ("go-lint", "go-tests", "go-mutation", "go-regression", "go-vuln
 
 
 def test_go_gates_block_and_are_required_on_go_cutover() -> None:
-    """Each ADR-070 Go gate is a required go-cutover context (#1553).
+    """Each ADR-065 Go gate is a required go-cutover context (#1553).
 
     A gate runs when routing fails or selects Go, checks the routing result
     first, and never reports success after a failure.
@@ -629,8 +629,11 @@ def test_go_gates_block_and_are_required_on_go_cutover() -> None:
             "always() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true')"
         ), job
         assert jobs[job]["steps"][0]["name"] == "Validate check selection", job
-    # The project-wide analysis waits for current Go coverage.
+    # The project-wide analysis waits for current Go coverage of each platform.
     assert "go-tests" in jobs["sonarcloud"]["needs"]
+    assert "go-cross-platform" in jobs["sonarcloud"]["needs"]
+    downloads = [step.get("with", {}) for step in jobs["sonarcloud"]["steps"]]
+    assert {"pattern": "go-coverage-*", "path": "go-coverage/"} in downloads
     assert jobs["go-regression"]["permissions"] == {"contents": "read", "issues": "read"}
 
 
@@ -655,6 +658,9 @@ def test_go_product_tests_and_mutation_run_on_macos_and_windows() -> None:
     assert job["steps"][1]["with"]["fetch-depth"] == 0
     runs = [step.get("run", "") for step in job["steps"]]
     assert 'bash tools/ci/go-gates.sh test "$RUNNER_TEMP/go-coverage" .' in runs
+    # SonarCloud reads the profile of each platform.
+    uploads = [step.get("with", {}) for step in job["steps"]]
+    assert {"name": "go-coverage-${{ matrix.os }}", "path": "${{ runner.temp }}/go-coverage/"} in uploads
     # The lock tests of #1609 run a Python child on each platform.
     assert any(step.get("uses", "").startswith("actions/setup-python@") for step in job["steps"])
     mutation = [
@@ -667,7 +673,7 @@ def test_go_product_tests_and_mutation_run_on_macos_and_windows() -> None:
 
 
 def test_go_architecture_runs_on_every_change_and_is_required_on_go_cutover() -> None:
-    """The architecture check of ADR-070 runs whatever routing selects (#1583).
+    """The architecture check of ADR-065 runs whatever routing selects (#1583).
 
     The model covers web/caddy-build and the design notes, which routing does
     not send to the Go lane. Only a pull request from a protected branch of
@@ -689,7 +695,7 @@ def test_go_architecture_runs_on_every_change_and_is_required_on_go_cutover() ->
 
 
 def test_go_tests_run_each_fuzz_test_for_a_bounded_time() -> None:
-    """The fuzz tests of ADR-070 run on each change, for 30 seconds each (#1604)."""
+    """The fuzz tests of ADR-065 run on each change, for 30 seconds each (#1604)."""
 
     runs = [step.get("run", "") for step in _jobs()["go-tests"]["steps"]]
     assert "bash tools/ci/go-gates.sh fuzz 30s" in runs

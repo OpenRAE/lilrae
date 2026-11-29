@@ -16,6 +16,91 @@ import (
 // dirHandle is an open directory.
 type dirHandle struct{ root *os.Root }
 
+func (h dirHandle) setPrivateMode() error { return nil }
+
+const (
+	// FILE_DELETE_CHILD grants deletion through the parent directory.
+	fileDeleteChild  = 0x0040
+	untrustedChanges = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA |
+		windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES | fileDeleteChild |
+		windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE | windows.GENERIC_ALL
+)
+
+func (h dirHandle) checkOwner(forbidden fs.FileMode) error {
+	file, err := h.root.Open(".")
+	if err != nil {
+		return failure("check ownership", ".", err)
+	}
+	var denied windows.ACCESS_MASK
+	if forbidden&groupOrOtherWrite != 0 {
+		denied = untrustedChanges
+	}
+	return errors.Join(checkWindowsOwner(file, denied), file.Close())
+}
+
+func checkFileOwner(file *os.File, private bool) error {
+	denied := windows.ACCESS_MASK(untrustedChanges)
+	if private {
+		denied = ^windows.ACCESS_MASK(0)
+	}
+	return checkWindowsOwner(file, denied)
+}
+
+func checkWindowsOwner(file *os.File, denied windows.ACCESS_MASK) error {
+	op, name := "check ownership", file.Name()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return failure(op, name, err)
+	}
+	access := windows.SECURITY_INFORMATION(windows.OWNER_SECURITY_INFORMATION)
+	if denied != 0 {
+		access |= windows.DACL_SECURITY_INFORMATION
+	}
+	sd, err := windows.GetSecurityInfo(windows.Handle(file.Fd()), windows.SE_FILE_OBJECT, access)
+	if err != nil {
+		return failure(op, name, err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return failure(op, name, err)
+	}
+	if !trustedSID(owner, user.User.Sid) {
+		return &Error{Op: op, Path: name, Reason: ReasonWrongOwner}
+	}
+	if denied != 0 && !trustedACL(sd, user.User.Sid, denied) {
+		return &Error{Op: op, Path: name, Reason: ReasonNotPrivate}
+	}
+	return nil
+}
+
+func trustedACL(sd *windows.SECURITY_DESCRIPTOR, user *windows.SID, denied windows.ACCESS_MASK) bool {
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil {
+		return false
+	}
+	for index := range uint32(acl.AceCount) {
+		var entry *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, index, &entry); err != nil {
+			return false
+		}
+		if entry.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
+			continue
+		}
+		switch entry.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			sid := (*windows.SID)(unsafe.Pointer(&entry.SidStart)) //nolint:gosec // G103: Win32 stores the entry SID at SidStart.
+			if entry.Mask&denied != 0 && !trustedSID(sid, user) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func openDirHandle(path string) (dirHandle, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
@@ -206,7 +291,7 @@ func (h dirHandle) createOnce(op, path string, parts []string, data []byte) (err
 		return err
 	}
 	defer func() { err = errors.Join(err, parent.close()) }()
-	name, err := writeTemp(op, path, parent.root, leaf, data, privateFileMode)
+	name, err := writeTemp(op, path, parent.root, leaf, data, privateFileMode, false)
 	if err != nil {
 		return err
 	}
@@ -215,27 +300,27 @@ func (h dirHandle) createOnce(op, path string, parts []string, data []byte) (err
 	return failure(op, path, errors.Join(published, parent.root.Remove(name)))
 }
 
-// replace walks with rule. The private rules do not apply on Windows.
+// replace walks with rule. rulePrivate protects the replacement's ACL.
 func (h dirHandle) replace(op, path string, parts []string, data []byte, perm fs.FileMode, rule dirRule) error {
 	parent, leaf, err := h.walkParent(op, path, parts, rule)
 	if err != nil {
 		return err
 	}
-	err = replaceIn(op, path, parent.root, leaf, data, perm)
+	err = replaceIn(op, path, parent.root, leaf, data, perm, rule == rulePrivate)
 	return errors.Join(err, parent.close())
 }
 
 // replaceIn replaces leaf under parent.
-func replaceIn(op, path string, parent *os.Root, leaf string, data []byte, perm fs.FileMode) error {
+func replaceIn(op, path string, parent *os.Root, leaf string, data []byte, perm fs.FileMode, protected bool) error {
 	if err := checkLeaf(op, path, parent, leaf); err != nil {
 		return err
 	}
-	return publish(op, path, parent, leaf, data, perm)
+	return publish(op, path, parent, leaf, data, perm, protected)
 }
 
 // publish writes a temporary file beside leaf and renames it onto leaf.
-func publish(op, path string, parent *os.Root, leaf string, data []byte, perm fs.FileMode) error {
-	name, err := writeTemp(op, path, parent, leaf, data, perm)
+func publish(op, path string, parent *os.Root, leaf string, data []byte, perm fs.FileMode, protected bool) error {
+	name, err := writeTemp(op, path, parent, leaf, data, perm, protected)
 	if err != nil {
 		return err
 	}
@@ -260,9 +345,9 @@ func checkLeaf(op, path string, parent *os.Root, leaf string) error {
 // writeTemp writes data to a new temporary file beside leaf, gives it the
 // mode perm, syncs it, and returns its name. It removes the file after a
 // failure.
-func writeTemp(op, path string, parent *os.Root, leaf string, data []byte, perm fs.FileMode) (string, error) {
+func writeTemp(op, path string, parent *os.Root, leaf string, data []byte, perm fs.FileMode, protected bool) (string, error) {
 	name := tempName(leaf)
-	file, err := parent.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, privateFileMode)
+	file, err := openTemporary(op, path, parent, name, perm, protected)
 	if err != nil {
 		return "", &Error{Op: op, Path: path, Reason: ReasonOpenFailed, Err: err}
 	}
@@ -270,6 +355,27 @@ func writeTemp(op, path string, parent *os.Root, leaf string, data []byte, perm 
 		return "", errors.Join(err, failure(op, path, parent.Remove(name)))
 	}
 	return name, nil
+}
+
+func openTemporary(op, path string, parent *os.Root, name string, perm fs.FileMode, protected bool) (*os.File, error) {
+	if !protected {
+		file, err := parent.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, privateFileMode)
+		return file, failure(op, path, err)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, failure(op, path, err)
+	}
+	sid := user.User.Sid.String()
+	sddl := "O:" + sid + "D:P(A;;FA;;;" + sid + ")"
+	if perm&0o044 != 0 {
+		sddl += "(A;;FR;;;WD)"
+	}
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return nil, failure(op, path, err)
+	}
+	return openEntryWithSecurity(op, path, parent, name, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE, windows.FILE_CREATE, sd)
 }
 
 // setMode sets the read-only attribute of an open file from perm, as
@@ -286,7 +392,11 @@ func (h dirHandle) chmod(op, path string, parts []string, perm fs.FileMode) erro
 
 func (h dirHandle) restrictToOwner(op, path string, parts []string) error {
 	return h.withMetadata(op, path, parts, windows.READ_CONTROL|windows.WRITE_DAC, func(file *os.File) error {
-		return failure(op, path, setOwnerOnlyACL(windows.Handle(file.Fd())))
+		handle := windows.Handle(file.Fd())
+		if err := checkOwnedFile(handle); err != nil {
+			return &Error{Op: op, Path: path, Reason: ReasonNotPrivate, Err: err}
+		}
+		return failure(op, path, setOwnerOnlyACL(handle))
 	})
 }
 
@@ -329,30 +439,19 @@ func openForMetadata(op, path string, parent *os.Root, leaf string, access uint3
 // according to disposition, without reparse processing. It rejects every
 // reparse point through the opened handle.
 func openEntry(op, path string, parent *os.Root, leaf string, access, disposition uint32) (file *os.File, err error) {
+	return openEntryWithSecurity(op, path, parent, leaf, access, disposition, nil)
+}
+
+func openEntryWithSecurity(op, path string, parent *os.Root, leaf string, access, disposition uint32, sd *windows.SECURITY_DESCRIPTOR) (file *os.File, err error) {
 	dir, err := parent.Open(".")
 	if err != nil {
 		return nil, failure(op, path, err)
 	}
 	defer func() { err = errors.Join(err, failure(op, path, dir.Close())) }()
-	name, err := windows.NewNTUnicodeString(leaf)
+	file, err = openRelative(windows.Handle(dir.Fd()), leaf, access, disposition, sd)
 	if err != nil {
-		return nil, failure(op, path, err)
+		return nil, componentError(op, path, parent, leaf, err)
 	}
-	attrs := windows.OBJECT_ATTRIBUTES{
-		RootDirectory: windows.Handle(dir.Fd()),
-		ObjectName:    name,
-		Attributes:    windows.OBJ_CASE_INSENSITIVE,
-	}
-	attrs.Length = uint32(unsafe.Sizeof(attrs))
-	var handle windows.Handle
-	var status windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(&handle, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &attrs, &status, nil, 0,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, disposition,
-		windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
-	if err != nil {
-		return nil, componentError(op, path, parent, leaf, ntError(err))
-	}
-	file = os.NewFile(uintptr(handle), leaf)
 	info, err := file.Stat()
 	if err == nil && isLink(info) {
 		err = &Error{Op: op, Path: path, Reason: ReasonSymlink}
@@ -361,6 +460,29 @@ func openEntry(op, path string, parent *os.Root, leaf string, access, dispositio
 		return nil, errors.Join(failure(op, path, err), failure(op, path, file.Close()))
 	}
 	return file, nil
+}
+
+func openRelative(dir windows.Handle, leaf string, access, disposition uint32, security *windows.SECURITY_DESCRIPTOR) (*os.File, error) {
+	name, err := windows.NewNTUnicodeString(leaf)
+	if err != nil {
+		return nil, fmt.Errorf("encode native file name: %w", err)
+	}
+	attrs := windows.OBJECT_ATTRIBUTES{
+		RootDirectory:      dir,
+		ObjectName:         name,
+		Attributes:         windows.OBJ_CASE_INSENSITIVE,
+		SecurityDescriptor: security,
+	}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	var handle windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&handle, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &attrs, &status, nil, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, disposition,
+		windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	if err != nil {
+		return nil, ntError(err)
+	}
+	return os.NewFile(uintptr(handle), leaf), nil
 }
 
 // ntError returns the Win32 error of an NTSTATUS, which the os package and
@@ -388,12 +510,25 @@ func regularInfo(op, path string, info fs.FileInfo) error {
 // current user read it, as `icacls <file> /inheritance:r /grant:r <user>:R`
 // does in core/ssh.py.
 func setOwnerOnlyACL(handle windows.Handle) error {
+	acl, err := currentUserACL(windows.FILE_GENERIC_READ)
+	if err != nil {
+		return err
+	}
+	err = windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+	if err != nil {
+		return fmt.Errorf("set owner-only DACL: %w", err)
+	}
+	return nil
+}
+
+func currentUserACL(access windows.ACCESS_MASK) (*windows.ACL, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return fmt.Errorf("GetTokenUser: %w", err)
+		return nil, fmt.Errorf("GetTokenUser: %w", err)
 	}
 	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
-		AccessPermissions: windows.FILE_GENERIC_READ,
+		AccessPermissions: access,
 		AccessMode:        windows.SET_ACCESS,
 		Inheritance:       windows.NO_INHERITANCE,
 		Trustee: windows.TRUSTEE{
@@ -403,14 +538,9 @@ func setOwnerOnlyACL(handle windows.Handle) error {
 		},
 	}}, nil)
 	if err != nil {
-		return fmt.Errorf("SetEntriesInAcl: %w", err)
+		return nil, fmt.Errorf("build current user DACL: %w", err)
 	}
-	err = windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
-	if err != nil {
-		return fmt.Errorf("SetSecurityInfo: %w", err)
-	}
-	return nil
+	return acl, nil
 }
 
 func (h dirHandle) remove(op, path string, parts []string) (err error) {

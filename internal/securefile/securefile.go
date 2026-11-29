@@ -6,7 +6,7 @@
 // package checks the lexical rules of the path before any system call, and
 // it opens each component without following a link, so a link anywhere in
 // the path is an error, also a link that stays inside the directory. On
-// Linux and macOS it walks directory descriptors (ADR-071). On Windows it
+// Linux and macOS it walks directory descriptors (ADR-066). On Windows it
 // walks through [os.Root] one component at a time and refuses each link.
 //
 // The rules and the reason codes are those of the Python utils/pathsafe.py
@@ -50,7 +50,9 @@ const (
 	ReasonBaseDirUnavailable Reason = "base_dir_unavailable"
 	ReasonOpenFailed         Reason = "open_failed"
 	ReasonNotPrivate         Reason = "not_private"
+	ReasonWrongOwner         Reason = "wrong_owner"
 	ReasonModeNotKept        Reason = "mode_not_kept"
+	ReasonDurability         Reason = "replacement_durability_uncertain"
 )
 
 // Error reports an operation on a path that a rule refused. It holds no file
@@ -144,6 +146,25 @@ func (d *Dir) Open(name string) (*os.File, error) {
 	return d.open("open", name)
 }
 
+// CheckWriteOwner refuses a directory that another unprivileged account can
+// change, including by means of inherited permissions on its children.
+func (d *Dir) CheckWriteOwner() error {
+	return d.h.checkWriteOwner()
+}
+
+// OpenOwned opens a single-link file and checks ownership and access on that
+// same handle. Private files require owner-only access.
+func (d *Dir) OpenOwned(name string, private bool) (*os.File, error) {
+	file, err := d.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if checkErr := checkOwnedAccess(file, private); checkErr != nil {
+		return nil, errors.Join(&Error{Op: "check owner access", Path: name, Reason: ReasonNotPrivate, Err: checkErr}, file.Close())
+	}
+	return file, nil
+}
+
 // ReadFile returns the content of the regular file name.
 func (d *Dir) ReadFile(name string) (data []byte, err error) {
 	file, err := d.open("read", name)
@@ -194,6 +215,28 @@ func (d *Dir) PrivateSubdir(name string) (*Dir, error) {
 	return d.subdir("private subdir", name, rulePrivate)
 }
 
+// SetPrivateMode sets mode 0700 on this open directory on POSIX.
+// On Windows the directory retains its inherited access list.
+func (d *Dir) SetPrivateMode() error {
+	if d.closed.Load() {
+		return failure("set private directory mode", ".", fs.ErrClosed)
+	}
+	return d.h.setPrivateMode()
+}
+
+// CheckOwner verifies ownership of this open directory. On POSIX it refuses
+// the forbidden mode bits. On Windows group or other write bits in forbidden
+// require an ACL that bars untrusted changes.
+func (d *Dir) CheckOwner(forbidden fs.FileMode) error {
+	return d.h.checkOwner(forbidden)
+}
+
+// CheckFileOwner checks ownership and prevents untrusted changes to an open
+// file. If private is true, it also checks for untrusted read access.
+func CheckFileOwner(file *os.File, private bool) error {
+	return checkFileOwner(file, private)
+}
+
 func (d *Dir) subdir(op, name string, rule dirRule) (*Dir, error) {
 	parts, err := components(op, name)
 	if err != nil {
@@ -231,6 +274,18 @@ func (d *Dir) CreateOnce(name string, data []byte) error {
 	return d.h.createOnce("create once", name, parts, data)
 }
 
+// CreateOwnerRead creates name without replacing an existing file. It protects
+// data from the first write and publishes the completed file with the same
+// owner access as RestrictToOwner.
+func (d *Dir) CreateOwnerRead(name string, data []byte) error {
+	const op = "create owner read"
+	parts, err := components(op, name)
+	if err != nil {
+		return err
+	}
+	return d.h.createOwnerRead(op, name, parts, data)
+}
+
 // Replace creates or replaces the file name with the content data and the
 // mode perm, and first creates each missing directory with the mode 0700.
 // The file changes completely or not at all. An existing name must be a
@@ -256,6 +311,25 @@ func (d *Dir) ReplacePrivate(name string, data []byte) error {
 		return err
 	}
 	return d.h.replace("replace private", name, parts, data, privateFileMode, ruleRestrict)
+}
+
+// ReplaceOwned replaces a direct child with an owner-writable file. If public
+// is true, other users can read it. On Windows the temporary file receives a
+// protected ACL at creation.
+func (d *Dir) ReplaceOwned(name string, data []byte, public bool) error {
+	const op = "replace owned"
+	parts, err := components(op, name)
+	if err != nil {
+		return err
+	}
+	if len(parts) != 1 {
+		return &Error{Op: op, Path: name, Reason: ReasonInvalidName}
+	}
+	perm := privateFileMode
+	if public {
+		perm = 0o644
+	}
+	return d.h.replace(op, name, parts, data, perm, rulePrivate)
 }
 
 // Chmod sets the mode of the regular file name to perm, which holds
