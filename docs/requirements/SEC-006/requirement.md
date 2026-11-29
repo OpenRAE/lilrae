@@ -50,6 +50,7 @@ The current SOC stack defaults to TLS verification disabled because each tool (M
 - TESTS → TEST `internal/certverify/verify_test.go`
 - TESTS → TEST `internal/socca/bundle_test.go`
 - TESTS → TEST `internal/socca/material_test.go`
+- TESTS → TEST `internal/securefile/securefile_test.go` (Path validation for owned replacement)
 - TESTS → TEST `internal/securefile/unix_test.go` (Owner checks on the certificate storage path)
 - TESTS → TEST `internal/securefile/acl_darwin_test.go` (Extended ACLs on the certificate storage path)
 - TESTS → TEST `internal/securefile/windows_test.go` (Private key access control at creation)

@@ -102,7 +102,7 @@ func serviceNames(request Request) (certverify.Names, error) {
 }
 
 func validDNS(name string) bool {
-	return name != "" && len(name) <= 253 && strings.IndexFunc(name, func(r rune) bool {
+	return name != "" && len(name) <= 253 && !strings.ContainsFunc(name, func(r rune) bool {
 		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_*", r)
-	}) == -1
+	})
 }

@@ -15,7 +15,7 @@ import (
 
 const (
 	// Directory is the bundle path below the project root.
-	Directory       = configDirectory + "/" + bundleDirectory
+	Directory       = "config/soc_certs"
 	configDirectory = "config"
 	bundleDirectory = "soc_certs"
 )
@@ -91,6 +91,13 @@ type storedPair struct {
 	pair pair
 }
 
+func (p storedPair) close() error {
+	if p.dir == nil {
+		return nil
+	}
+	return p.dir.Close()
+}
+
 type servicePair struct {
 	storedPair
 
@@ -128,15 +135,8 @@ func openBundle(ctx context.Context, project *securefile.Dir, requests []Request
 		return nil, err
 	}
 	authority, openErr := openPair(ctx, config, bundleDirectory, caFiles(), forWrite)
-	if closeErr := config.Close(); closeErr != nil {
-		err = errors.Join(openErr, bounded(ErrAccess, closeErr))
-		if openErr == nil {
-			err = errors.Join(err, bounded(ErrAccess, authority.dir.Close()))
-		}
-		return nil, err
-	}
-	if openErr != nil {
-		return nil, openErr
+	if err := errors.Join(openErr, bounded(ErrAccess, config.Close())); err != nil {
+		return nil, errors.Join(err, bounded(ErrAccess, authority.close()))
 	}
 	bundle := &bundleFiles{authority: authority, services: make([]servicePair, 0, len(plans))}
 	for _, plan := range plans {
@@ -218,9 +218,9 @@ func directoryMissing(err error) bool {
 }
 
 func (b *bundleFiles) close() error {
-	closeErr := b.authority.dir.Close()
+	closeErr := b.authority.close()
 	for _, service := range b.services {
-		closeErr = errors.Join(closeErr, service.dir.Close())
+		closeErr = errors.Join(closeErr, service.close())
 	}
 	return bounded(ErrAccess, closeErr)
 }

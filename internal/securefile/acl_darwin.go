@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"syscall"
 	"unsafe"
@@ -39,22 +40,25 @@ func checkExtendedACL(fd int, forbidden uint32) error {
 	return result.check(forbidden == groupOrOtherAccess)
 }
 
-// hasACLGrant reports whether the SOC owner check must refuse an extended ACL.
-func hasACLGrant(fd int) (bool, error) {
+// checkOwnerACL refuses extended grants when the owner check limits access.
+func checkOwnerACL(op, name string, fd int, forbidden fs.FileMode) error {
+	if forbidden == 0 {
+		return nil
+	}
 	result, err := readDarwinSecurity(fd)
 	if err != nil {
-		return false, err
+		return failure(op, name, err)
 	}
 	entries, err := result.entries()
 	if err != nil {
-		return false, err
+		return failure(op, name, err)
 	}
 	for entry := range slices.Chunk(entries, darwinACEBytes) {
 		if darwinACEKind(entry) != darwinACEDeny {
-			return true, nil
+			return &Error{Op: op, Path: name, Reason: ReasonNotPrivate}
 		}
 	}
-	return false, nil
+	return nil
 }
 
 func readDarwinSecurity(fd int) (darwinSecurity, error) {

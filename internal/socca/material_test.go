@@ -1,6 +1,7 @@
 package socca
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -15,7 +16,29 @@ import (
 	"github.com/OpenRAE/lilrae/internal/certverify"
 )
 
+func TestReadPEMBounds(t *testing.T) {
+	t.Parallel()
+	_, project := openProject(t)
+	atLimit := bytes.Repeat([]byte("x"), maxPEMSize)
+	if err := project.ReplaceOwned(serviceCertFile, atLimit, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readPEM(project, serviceCertFile, false, false)
+	if err != nil || !bytes.Equal(got, atLimit) {
+		t.Fatalf("readPEM at the size limit returned %d bytes, %v", len(got), err)
+	}
+	if writeErr := project.ReplaceOwned(serviceCertFile, append(atLimit, 'x'), true); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	got, err = readPEM(project, serviceCertFile, false, false)
+	if err != nil || got != nil {
+		t.Fatalf("readPEM above the size limit returned %d bytes, %v", len(got), err)
+	}
+}
+
 func testInstant() time.Time { return time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC) }
+
+const expectedRenewalWindow = 30 * 24 * time.Hour
 
 func testCA(t *testing.T, at time.Time) pair {
 	t.Helper()
@@ -69,9 +92,9 @@ func TestLeafReuse(t *testing.T) {
 		{name: "valid at not-before", want: true},
 		{name: "extra SAN", change: func(c *x509.Certificate) { c.DNSNames = append(c.DNSNames, "extra") }, want: true},
 		{name: "outside renewal", change: func(c *x509.Certificate) {
-			c.NotAfter = at.Add(renewalWindow + time.Second)
+			c.NotAfter = at.Add(expectedRenewalWindow + time.Second)
 		}, want: true},
-		{name: "at renewal", change: func(c *x509.Certificate) { c.NotAfter = at.Add(renewalWindow) }},
+		{name: "at renewal", change: func(c *x509.Certificate) { c.NotAfter = at.Add(expectedRenewalWindow) }},
 		{name: "future", change: func(c *x509.Certificate) { c.NotBefore = at.Add(time.Second) }},
 		{name: "expired", change: func(c *x509.Certificate) {
 			c.NotBefore, c.NotAfter = at.Add(-time.Hour), at.Add(-time.Second)
@@ -122,8 +145,8 @@ func TestRootReuse(t *testing.T) {
 	at := testInstant()
 	root := testCA(t, at)
 	if !root.reusableCA(at) || root.reusableCA(at.Add(-time.Second)) ||
-		root.reusableCA(root.cert.NotAfter.Add(-renewalWindow)) ||
-		!root.reusableCA(root.cert.NotAfter.Add(-renewalWindow-time.Second)) ||
+		root.reusableCA(root.cert.NotAfter.Add(-expectedRenewalWindow)) ||
+		!root.reusableCA(root.cert.NotAfter.Add(-expectedRenewalWindow-time.Second)) ||
 		root.reusableCA(root.cert.NotAfter.Add(time.Second)) {
 		t.Fatal("the authority validity or renewal boundary is wrong")
 	}
@@ -171,7 +194,7 @@ func TestLegacyMappedIPv6SANIsReplaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile.ExtraExtensions = []pkix.Extension{{Id: asn1.ObjectIdentifier{2, 5, 29, 17}, Value: names}}
-	key, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // G403: short-lived test fixture.
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}

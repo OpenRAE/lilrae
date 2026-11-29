@@ -20,15 +20,15 @@ import (
 )
 
 const (
-	caCertFile      = "lab-ca.pem"
-	caKeyFile       = "lab-ca.key"
-	serviceCertFile = "server.pem"
-	serviceKeyFile  = "server.key"
-	maxPEMSize      = 128 << 10
-	maxSANText      = 32 << 10
-	certMode        = 0o644
-	keyMode         = 0o600
-	renewalWindow   = 30 * 24 * time.Hour
+	caCertFile                    = "lab-ca.pem"
+	caKeyFile                     = "lab-ca.key"
+	serviceCertFile               = "server.pem"
+	serviceKeyFile                = "server.key"
+	maxPEMSize                    = 128 << 10
+	maxSANText                    = 32 << 10
+	certMode                      = 0o644
+	keyMode                       = 0o600
+	renewalWindow   time.Duration = 2_592_000_000_000_000 // 30 days in nanoseconds.
 )
 
 type pair struct {

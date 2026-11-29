@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,6 +50,51 @@ func TestRequests(t *testing.T) {
 		if _, err := Requests(outputs, nil); !errors.Is(err, ErrRequest) {
 			t.Errorf("Requests(%v) error = %v, want ErrRequest", outputs, err)
 		}
+	}
+}
+
+func TestServiceNameBounds(t *testing.T) {
+	t.Parallel()
+	if !serviceName(strings.Repeat("a", 59)) || serviceName(strings.Repeat("a", 60)) {
+		t.Fatal("service name did not use the 59-byte limit")
+	}
+	if !validDNS(strings.Repeat("a", 253)) || validDNS(strings.Repeat("a", 254)) {
+		t.Fatal("DNS name did not use the 253-byte limit")
+	}
+}
+
+func TestServiceSANTextBudget(t *testing.T) {
+	t.Parallel()
+	const fullHostLength = 253
+	request := Request{Service: "app"}
+	remaining := maxSANText - len("app") - len("localhost") - len("127.0.0.1")
+	for i := 0; remaining >= fullHostLength; i++ {
+		request.Hosts = append(request.Hosts, fmt.Sprintf("%s%03d", strings.Repeat("a", fullHostLength-3), i))
+		remaining -= fullHostLength
+	}
+	request.Hosts = append(request.Hosts, strings.Repeat("b", remaining))
+	if _, err := serviceNames(request); err != nil {
+		t.Fatalf("SAN text at the size limit: %v", err)
+	}
+	request.Hosts[len(request.Hosts)-1] += "b"
+	if _, err := serviceNames(request); !errors.Is(err, ErrRequest) {
+		t.Fatalf("SAN text above the size limit: %v", err)
+	}
+}
+
+func TestAuthorityWriteFailureDoesNotReportRotation(t *testing.T) {
+	t.Parallel()
+	_, project := openProject(t)
+	dir, err := project.MakeSubdir(caKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr := dir.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	_, rotated, err := (storedPair{dir: project}).ensureCA(t.Context(), testInstant())
+	if rotated || !errors.Is(err, ErrAccess) {
+		t.Fatalf("failed authority replacement reported rotated=%t, error=%v", rotated, err)
 	}
 }
 

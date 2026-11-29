@@ -14,6 +14,13 @@ import (
 	"testing"
 )
 
+func TestReplaceOwnedRejectsInvalidNames(t *testing.T) {
+	t.Parallel()
+	_, dir := newTree(t)
+	wantReason(t, dir.ReplaceOwned("../key", nil, false), ReasonTraversal)
+	wantReason(t, dir.ReplaceOwned("nested/key", nil, false), ReasonInvalidName)
+}
+
 // newTree returns a new temporary directory and a Dir of it.
 func newTree(t *testing.T) (string, *Dir) {
 	t.Helper()

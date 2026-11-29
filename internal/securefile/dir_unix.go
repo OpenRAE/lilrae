@@ -37,29 +37,25 @@ func checkOwner(file *os.File, forbidden fs.FileMode) error {
 	if err != nil {
 		return failure(op, file.Name(), err)
 	}
-	var st unix.Stat_t
-	var statErr error
-	var aclGrant bool
-	var aclErr error
+	var checkErr error
 	controlErr := conn.Control(func(fd uintptr) {
-		statErr = fstat(int(fd), &st)
-		if statErr == nil && forbidden != 0 && int(st.Uid) == os.Geteuid() {
-			aclGrant, aclErr = hasACLGrant(int(fd))
-		}
+		checkErr = checkOwnerAt(op, file.Name(), int(fd), forbidden)
 	})
-	if err := errors.Join(controlErr, statErr); err != nil {
-		return failure(op, file.Name(), err)
+	return errors.Join(failure(op, file.Name(), controlErr), checkErr)
+}
+
+func checkOwnerAt(op, name string, fd int, forbidden fs.FileMode) error {
+	var st unix.Stat_t
+	if err := fstat(fd, &st); err != nil {
+		return failure(op, name, err)
 	}
 	if int(st.Uid) != os.Geteuid() {
-		return &Error{Op: op, Path: file.Name(), Reason: ReasonWrongOwner}
+		return &Error{Op: op, Path: name, Reason: ReasonWrongOwner}
 	}
-	if aclErr != nil {
-		return failure(op, file.Name(), aclErr)
+	if statPerm(&st)&forbidden != 0 {
+		return &Error{Op: op, Path: name, Reason: ReasonNotPrivate}
 	}
-	if statPerm(&st)&forbidden != 0 || aclGrant {
-		return &Error{Op: op, Path: file.Name(), Reason: ReasonNotPrivate}
-	}
-	return nil
+	return checkOwnerACL(op, name, fd, forbidden)
 }
 
 func openDirHandle(path string) (dirHandle, error) {
@@ -318,7 +314,7 @@ func (h dirHandle) replace(op, path string, parts []string, data []byte, perm fs
 	if err != nil {
 		return err
 	}
-	err = replaceIn(op, path, parent, leaf, data, perm, rule == ruleRestrict && len(parts) > 1, rule == rulePrivate)
+	err = replaceIn(op, path, parent, leaf, data, perm, rule == ruleRestrict && len(parts) > 1, rule.requiresOwner())
 	return errors.Join(err, closeFd(op, path, parent))
 }
 
