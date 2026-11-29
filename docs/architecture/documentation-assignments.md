@@ -2854,6 +2854,12 @@ Check changes against ADR-029, ADR-052, and the dotenv conformance vector.
 [Go range runtime architecture](go-range-runtime.md) and [runtime security](go-range-runtime-security.md) are Explanations.
 Check runtime claims against ADR-072, ADR-073, and the RAE operating profile.
 
+## Issue #1751 source check
+
+[SSH design](issue-1751-go-ssh-design.md) is an Explanation.
+Its reader routes are the architecture index and MkDocs architecture navigation.
+The design records the Python SSH owners, Go architecture model, and conformance evidence.
+
 ## Non-Markdown source records
 
 | Path or scope | Reader purpose and treatment |

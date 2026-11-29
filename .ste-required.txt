@@ -121,6 +121,7 @@ docs/architecture/issue-1748-project-state-preflight.md
 docs/architecture/issue-1749-go-env-credentials-design.md
 docs/architecture/go-range-runtime.md
 docs/architecture/go-range-runtime-security.md
+docs/architecture/issue-1751-go-ssh-design.md
 docs/architecture/issue-435-declared-cleanup-design.md
 docs/architecture/issue-965-secret-bindings.md
 docs/architecture/issue-968-native-network-policy.md
