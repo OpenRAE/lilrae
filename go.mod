@@ -9,6 +9,7 @@ go 1.27.4
 ignore node_modules
 
 require (
+	github.com/ebitengine/purego v0.11.3
 	github.com/google/go-cmp v0.7.0
 	github.com/gowebpki/jcs v1.0.2
 	golang.org/x/sys v0.50.0

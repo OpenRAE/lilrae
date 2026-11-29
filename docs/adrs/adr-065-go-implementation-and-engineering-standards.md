@@ -314,6 +314,7 @@ components.
 | UUID | `uuid` |
 | File locks | `github.com/gofrs/flock` |
 | Atomic file replacement | `github.com/google/renameio/v2` |
+| macOS extended ACL reads | `github.com/ebitengine/purego`, in `internal/securefile` only |
 | Concurrency | `golang.org/x/sync/errgroup` |
 | Terminal | `golang.org/x/term` |
 | Telemetry | `go.opentelemetry.io/otel` |

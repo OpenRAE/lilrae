@@ -107,6 +107,95 @@ func TestRestrictToOwnerSetsAProtectedReadOnlyList(t *testing.T) {
 	}
 }
 
+func TestOwnerOnlyReplacementRefusesInheritedReadAccess(t *testing.T) {
+	root, dir := newTree(t)
+	setTestInheritedAccess(t, root, "OICI", "FR")
+	writeFile(t, root, "key", "synthetic old key")
+	wantReason(t, checkWindowsFile(t, dir, "key", true), ReasonNotPrivate)
+
+	staging, err := openTemporary("test", "stage", dir.h.root, "stage", privateFileMode, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(CheckFileOwner(staging, true), staging.Close()); err != nil {
+		t.Fatalf("the empty staging file inherited public access: %v", err)
+	}
+	if err := dir.ReplaceOwned("key", []byte("synthetic new key"), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWindowsFile(t, dir, "key", true); err != nil {
+		t.Fatalf("the replaced key inherited public access: %v", err)
+	}
+}
+
+func TestManagedStorageRefusesInheritedWriteAccess(t *testing.T) {
+	root, dir := newTree(t)
+	setTestInheritedAccess(t, root, "OICI", "FW")
+	wantReason(t, dir.CheckOwner(0o022), ReasonNotPrivate)
+	writeFile(t, root, "cert", "synthetic old trust anchor")
+	wantReason(t, checkWindowsFile(t, dir, "cert", false), ReasonNotPrivate)
+
+	if err := dir.ReplaceOwned("cert", []byte("synthetic new trust anchor"), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWindowsFile(t, dir, "cert", false); err != nil {
+		t.Fatalf("the public certificate inherited write access: %v", err)
+	}
+	wantReason(t, checkWindowsFile(t, dir, "cert", true), ReasonNotPrivate)
+	setTestInheritedAccess(t, root, "OICI", "FR")
+	if err := dir.CheckOwner(0o022); err != nil {
+		t.Fatalf("the directory only grants read access: %v", err)
+	}
+}
+
+func TestDirectoryChecksEffectiveWritesSeparatelyFromChildInheritance(t *testing.T) {
+	root, dir := newTree(t)
+	setTestInheritedAccess(t, root, "OICIIO", "FW")
+	if err := dir.CheckOwner(0o022); err != nil {
+		t.Fatalf("inherit-only permission changed access to the parent: %v", err)
+	}
+	child, err := dir.MakeSubdir("child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeOnCleanup(t, child)
+	wantReason(t, child.CheckOwner(0o022), ReasonNotPrivate)
+}
+
+func setTestInheritedAccess(t *testing.T, root, flags, access string) {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sddl := "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;" + flags + ";" + access + ";;;WD)"
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(root, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkWindowsFile(t *testing.T, dir *Dir, name string, private bool) error {
+	t.Helper()
+	file, err := dir.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = CheckFileOwner(file, private)
+	if closeErr := file.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	return err
+}
+
 func TestMetadataNeedsNoAccessToTheContent(t *testing.T) {
 	root, d := newTree(t)
 	writeFile(t, root, "key", "secret")

@@ -12,6 +12,9 @@ import (
 // only (O_PATH).
 const searchFlag = unix.O_PATH
 
+// POSIX ACL grants on Linux are constrained by the group mode bits.
+func hasACLGrant(_ int) (bool, error) { return false, nil }
+
 // statMode returns the mode of a file status.
 func statMode(st *unix.Stat_t) uint32 {
 	return st.Mode

@@ -50,6 +50,7 @@ const (
 	ReasonBaseDirUnavailable Reason = "base_dir_unavailable"
 	ReasonOpenFailed         Reason = "open_failed"
 	ReasonNotPrivate         Reason = "not_private"
+	ReasonWrongOwner         Reason = "wrong_owner"
 	ReasonModeNotKept        Reason = "mode_not_kept"
 )
 
@@ -194,6 +195,28 @@ func (d *Dir) PrivateSubdir(name string) (*Dir, error) {
 	return d.subdir("private subdir", name, rulePrivate)
 }
 
+// SetPrivateMode sets mode 0700 on this open directory on POSIX.
+// On Windows the directory retains its inherited access list.
+func (d *Dir) SetPrivateMode() error {
+	if d.closed.Load() {
+		return failure("set private directory mode", ".", fs.ErrClosed)
+	}
+	return d.h.setPrivateMode()
+}
+
+// CheckOwner verifies ownership of this open directory. On POSIX it refuses
+// the forbidden mode bits. On Windows group or other write bits in forbidden
+// require an ACL that bars untrusted changes.
+func (d *Dir) CheckOwner(forbidden fs.FileMode) error {
+	return d.h.checkOwner(forbidden)
+}
+
+// CheckFileOwner checks ownership and prevents untrusted changes to an open
+// file. If private is true, it also checks for untrusted read access.
+func CheckFileOwner(file *os.File, private bool) error {
+	return checkFileOwner(file, private)
+}
+
 func (d *Dir) subdir(op, name string, rule dirRule) (*Dir, error) {
 	parts, err := components(op, name)
 	if err != nil {
@@ -256,6 +279,25 @@ func (d *Dir) ReplacePrivate(name string, data []byte) error {
 		return err
 	}
 	return d.h.replace("replace private", name, parts, data, privateFileMode, ruleRestrict)
+}
+
+// ReplaceOwned replaces a direct child with an owner-writable file. If public
+// is true, other users can read it. On Windows the temporary file receives a
+// protected ACL at creation.
+func (d *Dir) ReplaceOwned(name string, data []byte, public bool) error {
+	const op = "replace owned"
+	parts, err := components(op, name)
+	if err != nil {
+		return err
+	}
+	if len(parts) != 1 {
+		return &Error{Op: op, Path: name, Reason: ReasonInvalidName}
+	}
+	perm := privateFileMode
+	if public {
+		perm = 0o644
+	}
+	return d.h.replace(op, name, parts, data, perm, rulePrivate)
 }
 
 // Chmod sets the mode of the regular file name to perm, which holds

@@ -19,6 +19,7 @@ flowchart TB
     subgraph layer_core[core]
         component_configuration[configuration]
         component_project_state[project-state]
+        component_soc_ca[soc-ca]
     end
     subgraph layer_foundation[foundation]
         component_canonical_forms[canonical-forms]
@@ -26,6 +27,7 @@ flowchart TB
         component_clock[clock]
         component_deadline_wait[deadline-wait]
         component_host_http[host-http]
+        component_certificate_verification[certificate-verification]
         component_secure_file[secure-file]
         component_file_lock[file-lock]
     end
@@ -72,5 +74,8 @@ flowchart TB
     component_project_state --> component_configuration
     component_project_state --> component_secure_file
     component_project_state --> component_file_lock
+    component_soc_ca --> component_certificate_verification
+    component_soc_ca --> component_digest
+    component_soc_ca --> component_secure_file
 ```
 <!-- End of the generated diagram. -->

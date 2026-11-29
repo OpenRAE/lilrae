@@ -117,11 +117,15 @@ components:
     layer: foundation
     responsibility: Sends bounded HTTP requests with caller-supplied trust and classified outcomes.
     packages: [internal/httpclient]
+  - name: certificate-verification
+    layer: foundation
+    responsibility: Verifies X.509 certificate material against caller-supplied trust, time, purpose, and identities.
+    packages: [internal/certverify]
   - name: secure-file
     layer: foundation
     responsibility: Resolves a trusted directory path, and opens, writes, and removes files below it without following links, with final file modes.
     packages: [internal/securefile]
-    modules: [golang.org/x/sys]
+    modules: [github.com/ebitengine/purego, golang.org/x/sys]
   - name: file-lock
     layer: foundation
     responsibility: Takes shared and exclusive locks on an open file with the lock primitive of the Python callers.
@@ -139,6 +143,11 @@ components:
     responsibility: Names the .aptl project state layout, finds the lifecycle project root, and takes the lifecycle locks.
     packages: [internal/projectstate]
     uses: [configuration, secure-file, file-lock]
+  - name: soc-ca
+    layer: core
+    responsibility: Issues, renews, and checks the local SOC certificate bundle and its public evidence.
+    packages: [internal/socca]
+    uses: [certificate-verification, digest, secure-file]
   - name: conformance-suite
     layer: tools
     responsibility: Runs the black-box contract cases against an installed lilrae binary.

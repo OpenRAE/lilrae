@@ -22,6 +22,24 @@ func requireModes(t *testing.T) {
 	}
 }
 
+func TestOwnershipRefusesAnotherUsersDirectoryAndFile(t *testing.T) {
+	t.Parallel()
+	requireModes(t)
+	dir, err := OpenDir("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeOnCleanup(t, dir)
+	wantReason(t, dir.CheckOwner(0), ReasonWrongOwner)
+
+	file, err := os.Open("/etc/passwd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeOnCleanup(t, file)
+	wantReason(t, CheckFileOwner(file, false), ReasonWrongOwner)
+}
+
 // chmodPath sets the mode of name below root, and restores 0700 at the end of
 // the test so that the cleanup can remove the tree.
 func chmodPath(t *testing.T, root, name string, mode fs.FileMode) {
@@ -396,7 +414,7 @@ func TestALeafSwappedForALinkIsReplacedNotFollowed(t *testing.T) {
 	mkdir(t, root, "env")
 	parent, leaf := openParent(t, d, "env/node.env")
 	symlink(t, root, filepath.Join(root, "outside.txt"), "env/node.env")
-	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600); err != nil {
+	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, root, "outside.txt"); got != "keep" {
@@ -418,7 +436,7 @@ func TestADirectorySwappedMidWriteKeepsTheWriteInTheOpenedOne(t *testing.T) {
 	parent, leaf := openParent(t, d, "env/node.env")
 	rename(t, root, "env", "moved")
 	symlink(t, root, "outside", "env")
-	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600); err != nil {
+	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(t, root, "outside"); len(got) != 0 {
@@ -452,7 +470,7 @@ func TestAFailedRenameRemovesTheTemporaryFile(t *testing.T) {
 	mkdir(t, root, "env")
 	parent, leaf := openParent(t, d, "env/node.env")
 	writeFile(t, root, "env/node.env/inside", "x")
-	err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600)
+	err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false)
 	if err == nil {
 		t.Fatal("publish() = nil, want the error of the rename onto a directory")
 	}
