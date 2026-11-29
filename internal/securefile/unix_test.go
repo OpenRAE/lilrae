@@ -424,7 +424,7 @@ func TestALeafSwappedForALinkIsReplacedNotFollowed(t *testing.T) {
 	mkdir(t, root, "env")
 	parent, leaf := openParent(t, d, "env/node.env")
 	symlink(t, root, filepath.Join(root, "outside.txt"), "env/node.env")
-	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false, fsync); err != nil {
+	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, root, "outside.txt"); got != "keep" {
@@ -446,7 +446,7 @@ func TestADirectorySwappedMidWriteKeepsTheWriteInTheOpenedOne(t *testing.T) {
 	parent, leaf := openParent(t, d, "env/node.env")
 	rename(t, root, "env", "moved")
 	symlink(t, root, "outside", "env")
-	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false, fsync); err != nil {
+	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(t, root, "outside"); len(got) != 0 {
@@ -480,7 +480,7 @@ func TestAFailedRenameRemovesTheTemporaryFile(t *testing.T) {
 	mkdir(t, root, "env")
 	parent, leaf := openParent(t, d, "env/node.env")
 	writeFile(t, root, "env/node.env/inside", "x")
-	err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false, fsync)
+	err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false)
 	if err == nil {
 		t.Fatal("publish() = nil, want the error of the rename onto a directory")
 	}
@@ -664,7 +664,11 @@ func TestPublishReportsDurabilityFailureAfterReplacingTheFile(t *testing.T) {
 	root, d := newTree(t)
 	writeFile(t, root, "key", "old")
 	parent, leaf := openParent(t, d, "key")
-	err := publish("replace", "key", parent, leaf, []byte("new"), 0o600, false, func(int) error {
+	name, err := writeTemp("replace", "key", parent, leaf, []byte("new"), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = publishTemp("replace", "key", parent, leaf, name, func(int) error {
 		return unix.EIO
 	})
 	wantReason(t, err, ReasonDurability)

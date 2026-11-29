@@ -309,33 +309,27 @@ func (h dirHandle) createOwnerRead(op, path string, parts []string, data []byte)
 // replace walks with rule. Under ruleRestrict it also applies the private
 // rules to the parent of the leaf, unless the parent is the trusted
 // directory, which never changes.
-func (h dirHandle) replace(op, path string, parts []string, data []byte, perm fs.FileMode, rule dirRule) error {
+func (h dirHandle) replace(op, path string, parts []string, data []byte, perm fs.FileMode, rule dirRule) (err error) {
 	parent, leaf, err := h.walkParent(op, path, parts, rule)
 	if err != nil {
 		return err
 	}
-	err = replaceIn(op, path, parent, leaf, data, perm, rule == ruleRestrict && len(parts) > 1, rule.requiresOwner())
-	return errors.Join(err, closeFd(op, path, parent))
-}
-
-// replaceIn replaces leaf under parent. privateParent applies the private
-// rules to parent first.
-func replaceIn(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, privateParent, protected bool) error {
-	if privateParent {
-		if err := restrictDir(op, path, parent, groupOrOtherAccess, true); err != nil {
-			return err
+	defer func() { err = errors.Join(err, closeFd(op, path, parent)) }()
+	if rule == ruleRestrict && len(parts) > 1 {
+		if restrictErr := restrictDir(op, path, parent, groupOrOtherAccess, true); restrictErr != nil {
+			return restrictErr
 		}
 	}
-	if err := checkLeaf(op, path, parent, leaf); err != nil {
-		return err
+	if checkErr := checkLeaf(op, path, parent, leaf); checkErr != nil {
+		return checkErr
 	}
-	return publish(op, path, parent, leaf, data, perm, protected, fsync)
+	return publish(op, path, parent, leaf, data, perm, rule.requiresOwner())
 }
 
 // publish writes a temporary file beside leaf and renames it onto leaf.
 // renameat replaces the entry and never follows it, so a link that appears at
 // leaf after the check is replaced.
-func publish(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, protected bool, syncDirectory func(int) error) error {
+func publish(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, protected bool) error {
 	var check func(*os.File) error
 	if protected {
 		check = func(file *os.File) error { return checkFileOwner(file, true) }
@@ -344,6 +338,10 @@ func publish(op, path string, parent int, leaf string, data []byte, perm fs.File
 	if err != nil {
 		return err
 	}
+	return publishTemp(op, path, parent, leaf, name, fsync)
+}
+
+func publishTemp(op, path string, parent int, leaf, name string, syncDirectory func(int) error) error {
 	if err := renameat(parent, name, parent, leaf); err != nil {
 		return failure(op, path, errors.Join(err, unlinkat(parent, name, 0)))
 	}
