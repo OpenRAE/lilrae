@@ -5,6 +5,9 @@ decisions that the sub-issues share. It refines the #1559 preflights, which the
 [architecture index](index.md) lists. Each sub-issue has its own design note.
 The front matter of that note is the design record of its packages.
 
+[ADR-073](../adrs/adr-073-read-only-project-credential-sources.md) updates the credential decisions for the Go cutover.
+The project `.env` is read-only. The runtime and service providers own credential issuance and recovery.
+
 ## Decisions
 
 1. **One sub-issue for each concern.** The concerns of #1559 have separate
@@ -15,7 +18,7 @@ The front matter of that note is the design record of its packages.
    | --- | --- | --- | --- |
    | 08a | `aptl.json`: strict decoding, defaults, semantic checks, discovery, migration, and the credential source descriptors | `file.aptl-json`, `json.config-show`, `cli.config.migrate`, and the `compose-project-name` vector | CLI-002, CLI-007 |
    | 08b | The `.aptl/` state layout and its file modes, the lifecycle locks, and the lifecycle project root | `file.project-state` | SYS-009 |
-   | 08c | `.env` files, generated values, placeholder checks, credential sources, and grants | The `.env` rules of ADR-029 and ADR-052 | INF-006, SEC-005 |
+   | 08c | Read-only `.env`, placeholder checks, credential sources, and grants | The `.env` rules of ADR-029, ADR-052, and ADR-073 | INF-006, SEC-005 |
    | 08d | One certificate verification path, and the SOC CA and its service certificates | ADR-034 | SEC-006 |
    | 08e | SSH key pairs, `authorized_keys`, host key pins, and the SSH client | ADR-040 and the `ssh-key-fingerprint` vector | SYS-009 |
 
@@ -85,7 +88,7 @@ flowchart LR
     operator -- aptl.json --> config
     operator -- .env values --> env
     config -- source descriptors --> env
-    env -- generated values --> state
+    env -- authorized bindings in memory --> runtime[Scoped RAE runtime]
     pack -- certificate requests --> ca
     ca -- keys and certificates --> state
     keys -- key pairs and pins --> state
@@ -100,7 +103,7 @@ keys and pins.
 
 | Threat | Mitigation |
 | --- | --- |
-| A bad configuration value causes a partial change to the project. | 08a and 08c check all values before the first write. |
+| A bad configuration value causes a partial change to the project. | 08a checks values before a write. 08c resolves and validates credential input in memory before delivery. |
 | Interpolation reads a secret that no grant names. | Decision 6. 08c tests the lookup with a canary variable. |
 | A secret leaks through an error, a log, or a process argument. | Errors carry the field and the category, not the value. Keys and secrets never pass through argument arrays. |
 | A private file is readable by other users for a short time. | `securefile` writes each private file with its final mode from the first byte. Windows keeps its current ACLs. |

@@ -19,6 +19,7 @@ flowchart TB
     subgraph layer_core[core]
         component_configuration[configuration]
         component_project_state[project-state]
+        component_project_environment[project-environment]
     end
     subgraph layer_foundation[foundation]
         component_canonical_forms[canonical-forms]
@@ -72,5 +73,7 @@ flowchart TB
     component_project_state --> component_configuration
     component_project_state --> component_secure_file
     component_project_state --> component_file_lock
+    component_project_environment --> component_configuration
+    component_project_environment --> component_secure_file
 ```
 <!-- End of the generated diagram. -->

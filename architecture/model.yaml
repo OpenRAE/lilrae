@@ -139,6 +139,12 @@ components:
     responsibility: Names the .aptl project state layout, finds the lifecycle project root, and takes the lifecycle locks.
     packages: [internal/projectstate]
     uses: [configuration, secure-file, file-lock]
+  - name: project-environment
+    layer: core
+    responsibility: Reads the project .env file and resolves explicitly selected environment credentials in memory.
+    packages: [internal/projectenv]
+    uses: [configuration, secure-file]
+    modules: [github.com/compose-spec/compose-go/v2, github.com/sirupsen/logrus]
   - name: conformance-suite
     layer: tools
     responsibility: Runs the black-box contract cases against an installed lilrae binary.

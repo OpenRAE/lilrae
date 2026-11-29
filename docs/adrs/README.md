@@ -94,3 +94,5 @@ A proposal remains proposed until a recorded decision changes its status.
 | [069](adr-069-shared-containment-wrapper.md) | Shared Containment Wrapper | accepted | 2026-11-10 |
 | [070](adr-070-executable-participant-action-boundaries.md) | Executable Participant Action Boundaries | Proposed for the #1418 delivery PR. | 2026-10-31 |
 | [071](adr-071-runtime-readback-reports-realized-state.md) | Runtime Readback Reports Realized State | accepted | 2026-10-31 |
+| [072](adr-072-one-live-rae-owner-per-range.md) | One live RAE owner per range | accepted | 2026-11-27 |
+| [073](adr-073-read-only-project-credential-sources.md) | Read-only project credential sources | accepted | 2026-11-27 |
