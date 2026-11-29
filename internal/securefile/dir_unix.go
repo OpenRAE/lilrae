@@ -15,6 +15,49 @@ import (
 // no operation reaches a descriptor number that a later open reuses.
 type dirHandle struct{ f *os.File }
 
+func (h dirHandle) setPrivateMode() error {
+	return setMode("set private directory mode", ".", h.f, privateDirMode)
+}
+
+func (h dirHandle) checkOwner(forbidden fs.FileMode) error {
+	return checkOwner(h.f, forbidden)
+}
+
+func checkFileOwner(file *os.File, private bool) error {
+	forbidden := fs.FileMode(groupOrOtherWrite)
+	if private {
+		forbidden = groupOrOtherAccess
+	}
+	return checkOwner(file, forbidden)
+}
+
+func checkOwner(file *os.File, forbidden fs.FileMode) error {
+	const op = "check ownership"
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return failure(op, file.Name(), err)
+	}
+	var checkErr error
+	controlErr := conn.Control(func(fd uintptr) {
+		checkErr = checkOwnerAt(op, file.Name(), int(fd), forbidden)
+	})
+	return errors.Join(failure(op, file.Name(), controlErr), checkErr)
+}
+
+func checkOwnerAt(op, name string, fd int, forbidden fs.FileMode) error {
+	var st unix.Stat_t
+	if err := fstat(fd, &st); err != nil {
+		return failure(op, name, err)
+	}
+	if int(st.Uid) != os.Geteuid() {
+		return &Error{Op: op, Path: name, Reason: ReasonWrongOwner}
+	}
+	if statPerm(&st)&forbidden != 0 {
+		return &Error{Op: op, Path: name, Reason: ReasonNotPrivate}
+	}
+	return checkOwnerACL(op, name, fd, forbidden)
+}
+
 func openDirHandle(path string) (dirHandle, error) {
 	fd, err := ignoringEINTR2(func() (int, error) {
 		return unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -238,16 +281,16 @@ func (h dirHandle) subdir(op, path string, parts []string, rule dirRule) (dirHan
 }
 
 func (h dirHandle) createOnce(op, path string, parts []string, data []byte) (err error) {
-	return h.createOnceWithAccess(op, path, parts, data, false)
+	return h.createOnceWithAccess(op, path, parts, data, nil)
 }
 
-func (h dirHandle) createOnceWithAccess(op, path string, parts []string, data []byte, private bool) (err error) {
+func (h dirHandle) createOnceWithAccess(op, path string, parts []string, data []byte, check func(*os.File) error) (err error) {
 	parent, leaf, err := h.walkParent(op, path, parts, ruleCreate)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, closeFd(op, path, parent)) }()
-	name, err := writeTemp(op, path, parent, leaf, data, privateFileMode, private)
+	name, err := writeTemp(op, path, parent, leaf, data, privateFileMode, check)
 	if err != nil {
 		return err
 	}
@@ -258,43 +301,47 @@ func (h dirHandle) createOnceWithAccess(op, path string, parts []string, data []
 }
 
 func (h dirHandle) createOwnerRead(op, path string, parts []string, data []byte) error {
-	return h.createOnceWithAccess(op, path, parts, data, true)
+	return h.createOnceWithAccess(op, path, parts, data, func(file *os.File) error {
+		return checkOwnedAccess(file, true)
+	})
 }
 
 // replace walks with rule. Under ruleRestrict it also applies the private
 // rules to the parent of the leaf, unless the parent is the trusted
 // directory, which never changes.
-func (h dirHandle) replace(op, path string, parts []string, data []byte, perm fs.FileMode, rule dirRule) error {
+func (h dirHandle) replace(op, path string, parts []string, data []byte, perm fs.FileMode, rule dirRule) (err error) {
 	parent, leaf, err := h.walkParent(op, path, parts, rule)
 	if err != nil {
 		return err
 	}
-	err = replaceIn(op, path, parent, leaf, data, perm, rule == ruleRestrict && len(parts) > 1)
-	return errors.Join(err, closeFd(op, path, parent))
-}
-
-// replaceIn replaces leaf under parent. privateParent applies the private
-// rules to parent first.
-func replaceIn(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, privateParent bool) error {
-	if privateParent {
-		if err := restrictDir(op, path, parent, groupOrOtherAccess, true); err != nil {
-			return err
+	defer func() { err = errors.Join(err, closeFd(op, path, parent)) }()
+	if rule == ruleRestrict && len(parts) > 1 {
+		if restrictErr := restrictDir(op, path, parent, groupOrOtherAccess, true); restrictErr != nil {
+			return restrictErr
 		}
 	}
-	if err := checkLeaf(op, path, parent, leaf); err != nil {
-		return err
+	if checkErr := checkLeaf(op, path, parent, leaf); checkErr != nil {
+		return checkErr
 	}
-	return publish(op, path, parent, leaf, data, perm, fsync)
+	return publish(op, path, parent, leaf, data, perm, rule.requiresOwner())
 }
 
 // publish writes a temporary file beside leaf and renames it onto leaf.
 // renameat replaces the entry and never follows it, so a link that appears at
 // leaf after the check is replaced.
-func publish(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, syncDirectory func(int) error) error {
-	name, err := writeTemp(op, path, parent, leaf, data, perm, false)
+func publish(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, protected bool) error {
+	var check func(*os.File) error
+	if protected {
+		check = func(file *os.File) error { return checkFileOwner(file, true) }
+	}
+	name, err := writeTemp(op, path, parent, leaf, data, perm, check)
 	if err != nil {
 		return err
 	}
+	return publishTemp(op, path, parent, leaf, name, fsync)
+}
+
+func publishTemp(op, path string, parent int, leaf, name string, syncDirectory func(int) error) error {
 	if err := renameat(parent, name, parent, leaf); err != nil {
 		return failure(op, path, errors.Join(err, unlinkat(parent, name, 0)))
 	}
@@ -346,15 +393,15 @@ func statPerm(st *unix.Stat_t) fs.FileMode {
 // writeTemp writes data to a new temporary file beside leaf, gives it the
 // mode perm, syncs it, and returns its name. It removes the file after a
 // failure.
-func writeTemp(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, private bool) (string, error) {
+func writeTemp(op, path string, parent int, leaf string, data []byte, perm fs.FileMode, check func(*os.File) error) (string, error) {
 	name := tempName(leaf)
 	fd, err := openat(parent, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, uint32(privateFileMode))
 	if err != nil {
 		return "", &Error{Op: op, Path: path, Reason: ReasonOpenFailed, Err: err}
 	}
 	file := os.NewFile(uintptr(fd), name)
-	if private {
-		err = checkOwnedAccess(file, true)
+	if check != nil {
+		err = check(file)
 	}
 	if err == nil {
 		err = fill(op, path, file, data, perm)

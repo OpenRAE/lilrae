@@ -119,6 +119,7 @@ docs/architecture/issue-1707-participant-smoke-provider-preflight.md
 docs/architecture/issue-1748-go-project-state-design.md
 docs/architecture/issue-1748-project-state-preflight.md
 docs/architecture/issue-1749-go-env-credentials-design.md
+docs/architecture/issue-1750-go-soc-certificates-design.md
 docs/architecture/go-range-runtime.md
 docs/architecture/go-range-runtime-security.md
 docs/architecture/issue-1751-go-ssh-design.md

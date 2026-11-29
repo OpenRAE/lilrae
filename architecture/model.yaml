@@ -117,6 +117,10 @@ components:
     layer: foundation
     responsibility: Sends bounded HTTP requests with caller-supplied trust and classified outcomes.
     packages: [internal/httpclient]
+  - name: certificate-verification
+    layer: foundation
+    responsibility: Verifies X.509 certificate material against caller-supplied trust, time, purpose, and identities.
+    packages: [internal/certverify]
   - name: secure-file
     layer: foundation
     responsibility: Resolves a trusted directory path and manages files below it without following links, with explicit modes and owner access.
@@ -145,6 +149,11 @@ components:
     packages: [internal/projectenv]
     uses: [configuration, secure-file]
     modules: [github.com/compose-spec/compose-go/v2, github.com/sirupsen/logrus]
+  - name: soc-ca
+    layer: core
+    responsibility: Issues, renews, and checks the local SOC certificate bundle and its public evidence.
+    packages: [internal/socca]
+    uses: [certificate-verification, digest, secure-file]
   - name: ssh-material
     layer: core
     responsibility: Generates SSH client keys, prepares public authorization files, and stores SSH server host key pins.

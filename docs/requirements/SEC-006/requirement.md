@@ -30,6 +30,7 @@ The current SOC stack defaults to TLS verification disabled because each tool (M
 
 - TESTS → TEST `mcp/aptl-mcp-common/tests/http-ca.test.ts`
 - IMPLEMENTS → GITHUB_ISSUE `258` (Issue #258: SEC-006 lab-managed CA)
+- IMPLEMENTS → GITHUB_ISSUE `1750` (Go SOC certificate verification and issuance)
 - IMPLEMENTS → PULL_REQUEST `309` (PR #309: SEC-006 verified TLS for SOC stack clients)
 - IMPLEMENTS → ADR `docs/adrs/adr-034-lab-managed-soc-tls-ca.md` (ADR-034 Lab-Managed CA for Verified SOC Stack TLS)
 - IMPLEMENTS → CODE_FILE `src/aptl/core/soc_ca.py`
@@ -42,6 +43,17 @@ The current SOC stack defaults to TLS verification disabled because each tool (M
 - IMPLEMENTS → CODE_FILE `mcp/aptl-mcp-common/src/http.ts`
 - IMPLEMENTS → CODE_FILE `mcp/aptl-mcp-common/src/config.ts`
 - IMPLEMENTS → CONFIG `docker-compose.yml`
+- IMPLEMENTS → CODE_FILE `internal/certverify/verify.go`
+- IMPLEMENTS → CODE_FILE `internal/socca/bundle.go`
+- IMPLEMENTS → CODE_FILE `internal/socca/material.go`
+- IMPLEMENTS → CODE_FILE `internal/socca/requests.go`
+- TESTS → TEST `internal/certverify/verify_test.go`
+- TESTS → TEST `internal/socca/bundle_test.go`
+- TESTS → TEST `internal/socca/material_test.go`
+- TESTS → TEST `internal/securefile/securefile_test.go` (Path validation for owned replacement)
+- TESTS → TEST `internal/securefile/unix_test.go` (Owner checks on the certificate storage path)
+- TESTS → TEST `internal/securefile/acl_darwin_test.go` (Extended ACLs on the certificate storage path)
+- TESTS → TEST `internal/securefile/windows_test.go` (Private key access control at creation)
 - TESTS → TEST `tests/test_soc_ca.py`
 - TESTS → TEST `tests/test_collectors.py`
 - TESTS → TEST `tests/test_misp_suricata_sync.py`

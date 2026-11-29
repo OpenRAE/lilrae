@@ -22,6 +22,34 @@ func requireModes(t *testing.T) {
 	}
 }
 
+func TestOwnershipRefusesAnotherUsersDirectoryAndFile(t *testing.T) {
+	t.Parallel()
+	requireModes(t)
+	dir, err := OpenDir("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeOnCleanup(t, dir)
+	wantReason(t, dir.CheckOwner(0), ReasonWrongOwner)
+
+	file, err := os.Open("/etc/passwd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeOnCleanup(t, file)
+	wantReason(t, CheckFileOwner(file, false), ReasonWrongOwner)
+}
+
+func TestOwnerCheckRefusesUntrustedDirectoryMode(t *testing.T) {
+	t.Parallel()
+	root, dir := newTree(t)
+	if err := dir.CheckOwner(0o022); err != nil {
+		t.Fatal(err)
+	}
+	chmodPath(t, root, ".", 0o770)
+	wantReason(t, dir.CheckOwner(0o022), ReasonNotPrivate)
+}
+
 // chmodPath sets the mode of name below root, and restores 0700 at the end of
 // the test so that the cleanup can remove the tree.
 func chmodPath(t *testing.T, root, name string, mode fs.FileMode) {
@@ -396,7 +424,7 @@ func TestALeafSwappedForALinkIsReplacedNotFollowed(t *testing.T) {
 	mkdir(t, root, "env")
 	parent, leaf := openParent(t, d, "env/node.env")
 	symlink(t, root, filepath.Join(root, "outside.txt"), "env/node.env")
-	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, fsync); err != nil {
+	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, root, "outside.txt"); got != "keep" {
@@ -418,7 +446,7 @@ func TestADirectorySwappedMidWriteKeepsTheWriteInTheOpenedOne(t *testing.T) {
 	parent, leaf := openParent(t, d, "env/node.env")
 	rename(t, root, "env", "moved")
 	symlink(t, root, "outside", "env")
-	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, fsync); err != nil {
+	if err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(t, root, "outside"); len(got) != 0 {
@@ -452,7 +480,7 @@ func TestAFailedRenameRemovesTheTemporaryFile(t *testing.T) {
 	mkdir(t, root, "env")
 	parent, leaf := openParent(t, d, "env/node.env")
 	writeFile(t, root, "env/node.env/inside", "x")
-	err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, fsync)
+	err := publish("replace", "env/node.env", parent, leaf, []byte("NEW=1\n"), 0o600, false)
 	if err == nil {
 		t.Fatal("publish() = nil, want the error of the rename onto a directory")
 	}
@@ -636,7 +664,11 @@ func TestPublishReportsDurabilityFailureAfterReplacingTheFile(t *testing.T) {
 	root, d := newTree(t)
 	writeFile(t, root, "key", "old")
 	parent, leaf := openParent(t, d, "key")
-	err := publish("replace", "key", parent, leaf, []byte("new"), 0o600, func(int) error {
+	name, err := writeTemp("replace", "key", parent, leaf, []byte("new"), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = publishTemp("replace", "key", parent, leaf, name, func(int) error {
 		return unix.EIO
 	})
 	wantReason(t, err, ReasonDurability)
