@@ -17,6 +17,7 @@ import sys
 from collections.abc import Callable, Collection, Mapping
 from datetime import date, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -56,6 +57,7 @@ from aptl.core.deployment._compose_resource_ownership import (
     OwnershipConflictError,
     WorkspaceOwnership,
 )
+from aptl.core.env import load_dotenv
 from aptl.core.evidence.records import derive_evidence_record_id
 from aptl.core.evidence_bundle import verify as bundle_verify
 from aptl.core.evidence_bundle.envelope import BundleEnvelopeV1
@@ -385,6 +387,15 @@ def _flag_token(case_input: object) -> dict[str, object]:
     return {"value": verify_token(case_input["token"], case_input["key"])}
 
 
+def _project_dotenv(case_input: object) -> dict[str, object]:
+    if not isinstance(case_input, str):
+        raise TypeError("the project dotenv vector requires text")
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / ".env"
+        path.write_bytes(case_input.encode("utf-8"))
+        return {"value": load_dotenv(path)}
+
+
 def _tuples(value: object) -> object:
     """Return value with each list turned into a tuple, as the trial model holds them."""
 
@@ -442,6 +453,7 @@ SCHEMES: dict[str, Callable[[object], dict[str, object]]] = {
     "yaml-compose-loader": _yaml_loader(
         lambda text: yaml.load(text, Loader=compose_override._ComposeLoader)
     ),
+    "project-dotenv": _project_dotenv,
     "experiment-yaml-preflight": _experiment_yaml_preflight,
     "strict-json": _strict_json,
     "seat-launch-bytes": _seat_launch_bytes,

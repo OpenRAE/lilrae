@@ -5,6 +5,9 @@ decisions that the sub-issues share. It refines the #1559 preflights, which the
 [architecture index](index.md) lists. Each sub-issue has its own design note.
 The front matter of that note is the design record of its packages.
 
+[ADR-073](../adrs/adr-073-read-only-project-credential-sources.md) updates the credential decisions for the Go cutover.
+The project `.env` is read-only. The runtime and service providers own credential issuance and recovery.
+
 ## Decisions
 
 1. **One sub-issue for each concern.** The concerns of #1559 have separate
@@ -15,7 +18,7 @@ The front matter of that note is the design record of its packages.
    | --- | --- | --- | --- |
    | 08a | `aptl.json`: strict decoding, defaults, semantic checks, discovery, migration, and the credential source descriptors | `file.aptl-json`, `json.config-show`, `cli.config.migrate`, and the `compose-project-name` vector | CLI-002, CLI-007 |
    | 08b | The `.aptl/` state layout and its file modes, the lifecycle locks, and the lifecycle project root | `file.project-state` | SYS-009 |
-   | 08c | `.env` files, generated values, placeholder checks, credential sources, and grants | The `.env` rules of ADR-029 and ADR-052 | INF-006, SEC-005 |
+   | 08c | Read-only `.env`, placeholder checks, credential sources, and grants | The `.env` rules of ADR-029, ADR-052, and ADR-073 | INF-006, SEC-005 |
    | 08d | One certificate verification path, and the SOC CA and its service certificates | ADR-034 | SEC-006 |
    | 08e | SSH key pairs, `authorized_keys`, host key pins, and the SSH client | ADR-040 and the `ssh-key-fingerprint` vector | SYS-009 |
 
@@ -40,10 +43,10 @@ The front matter of that note is the design record of its packages.
    environment as a fallback.
 7. **Verification purpose is explicit.** The one verification path takes the
    roots, the time, the key usage, and the expected names from its caller.
-   Wazuh root aliases and provenance (Go port 19), the SOC names (08d), and
-   the exact issued leaf of the desktop check (Go port 22) stay separate
-   caller policies. Renewal eligibility is
-   not current validity. TLS handshakes stay in `internal/httpclient`.
+   The Wazuh root aliases and provenance belong to Go port 19.
+   Go port 08d owns the SOC names. Go port 22 owns the desktop-issued leaf check.
+   Verification gives separate answers for renewal eligibility and current validity.
+   TLS handshakes stay in `internal/httpclient`.
 8. **Wazuh moves to Go port 19.** The Wazuh certificate generator runs a
    container, and Wazuh is service-specific. Go port 19 (#1570) runs the
    generator, reclaims the old certificate directory, and passes the
@@ -62,6 +65,8 @@ The front matter of that note is the design record of its packages.
 11. **Native SSH keys.** The Python release runs `ssh-keygen -t ed25519`. 08e
     makes the same key type and file formats with `golang.org/x/crypto/ssh`,
     so it needs no process runner.
+    The [#1751 design](issue-1751-go-ssh-design.md)
+    records the SSH trust and file protection decisions.
 12. **PKCS#12 only for a caller.** The SOC CA writes a PKCS#12 keystore when
     a pack output asks for one. ADR-065 names no PKCS#12 module. 08d ports the
     keystore only if a current pack asks for it, and then records the module
@@ -85,7 +90,7 @@ flowchart LR
     operator -- aptl.json --> config
     operator -- .env values --> env
     config -- source descriptors --> env
-    env -- generated values --> state
+    env -- authorized bindings in memory --> runtime[Scoped RAE runtime]
     pack -- certificate requests --> ca
     ca -- keys and certificates --> state
     keys -- key pairs and pins --> state
@@ -93,14 +98,13 @@ flowchart LR
     client -- SSH session --> sshd
 ```
 
-The assets are the operator secrets in `.env`, the generated secrets, the CA
-private key, the service private keys, the SSH private keys, and the host key
-pins. ADR-029 classes each of them as an operator secret, except the public
-keys and pins.
+The assets include the operator secrets in `.env` and the generated secrets.
+They also include the CA, service, and SSH private keys, and the host key pins.
+ADR-029 classifies the public keys and pins as public. It classifies the other assets as operator secrets.
 
 | Threat | Mitigation |
 | --- | --- |
-| A bad configuration value causes a partial change to the project. | 08a and 08c check all values before the first write. |
+| A bad configuration value causes a partial change to the project. | 08a checks values before a write. 08c resolves and validates credential input in memory before delivery. |
 | Interpolation reads a secret that no grant names. | Decision 6. 08c tests the lookup with a canary variable. |
 | A secret leaks through an error, a log, or a process argument. | Errors carry the field and the category, not the value. Keys and secrets never pass through argument arrays. |
 | A private file is readable by other users for a short time. | `securefile` writes each private file with its final mode from the first byte. Windows keeps its current ACLs. |

@@ -13,11 +13,9 @@ packages:
   - path: internal/securefile
     component: secure-file
     imports:
-      - github.com/ebitengine/purego
       - golang.org/x/sys
 model_changes:
   - component:certificate-verification
-  - component:secure-file.modules
   - component:soc-ca
 ---
 
@@ -35,8 +33,8 @@ The source review used `e79bf10b8`, which includes the [#1748 project state port
 | `internal/socca` | Turns admitted output paths and authored host names into requests. Issues, renews, and inspects the SOC CA bundle. Uses `certverify`, `digest`, and `securefile`. |
 | `internal/securefile` | Owns contained file operations and permissions. Any exact directory mode adjustment uses the open handle and preserves the other callers' mode rules. |
 
-On macOS, `securefile` uses `purego` to call `fgetattrlist` in libSystem for an open file descriptor.
-This binding preserves Darwin cross-compilation and uses the system library's supported entry point.
+On macOS, `securefile` reads extended ACLs with `fgetattrlist` on the open file descriptor.
+The SOC check shares the ACL reader with the SSH port and refuses entries that can grant access.
 
 The SOC CA receives an open root from the `projectstate` lifecycle owner.
 The caller holds the existing project or exact-placement mutation lease during issuance.
@@ -185,7 +183,6 @@ Use the targeted test path in CI or an approved VM. Delivery CI owns whole-repos
 - [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280), sections 4.2 and 6, for certificate extensions and path validation.
 - [Win32 file security and access rights](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights), for file ACL inheritance and access masks.
 - [XNU attribute list implementation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/vfs/vfs_attrlist.c), for descriptor-bound extended ACL reads.
-- [purego v0.11.3](https://pkg.go.dev/github.com/ebitengine/purego@v0.11.3), for the macOS libSystem binding.
 - `src/aptl/core/_soc_ca_chain.py` and `tests/test_soc_ca.py` define the Python reuse cases.
 - The [env-packs v7.2.4 SDL](https://github.com/OpenRAE/env-packs/tree/v7.2.4/packs) defines the current TechVault outputs.
 - `internal/projectstate` provides lifecycle exclusion. `internal/securefile` provides contained file operations.

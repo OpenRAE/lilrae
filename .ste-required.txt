@@ -81,6 +81,8 @@ docs/adrs/adr-063-remove-thehive-and-cortex.md
 docs/adrs/adr-064-layered-architecture-and-code-conventions.md
 docs/adrs/adr-070-executable-participant-action-boundaries.md
 docs/adrs/adr-071-runtime-readback-reports-realized-state.md
+docs/adrs/adr-072-one-live-rae-owner-per-range.md
+docs/adrs/adr-073-read-only-project-credential-sources.md
 docs/adrs/adr-067-admitted-participant-smoke-providers.md
 docs/adrs/adr-068-dev-merge-queue.md
 docs/adrs/adr-069-shared-containment-wrapper.md
@@ -116,7 +118,11 @@ docs/architecture/issue-1705-techvault-capture-context-preflight.md
 docs/architecture/issue-1707-participant-smoke-provider-preflight.md
 docs/architecture/issue-1748-go-project-state-design.md
 docs/architecture/issue-1748-project-state-preflight.md
+docs/architecture/issue-1749-go-env-credentials-design.md
 docs/architecture/issue-1750-go-soc-certificates-design.md
+docs/architecture/go-range-runtime.md
+docs/architecture/go-range-runtime-security.md
+docs/architecture/issue-1751-go-ssh-design.md
 docs/architecture/issue-435-declared-cleanup-design.md
 docs/architecture/issue-965-secret-bindings.md
 docs/architecture/issue-968-native-network-policy.md

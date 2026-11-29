@@ -20,6 +20,9 @@ They do not establish current interface support or installed qualification.
 The [realization Reference](../components/node-realization.md) describes maintained use.
 The record's status and amendments still determine its decision scope.
 
+For the Go cutover, [ADR-072](adr-072-one-live-rae-owner-per-range.md) defines the process lifetime.
+[ADR-073](adr-073-read-only-project-credential-sources.md) replaces this record's `.env` and `EnvVars` storage clauses for Go.
+
 ## Context
 
 ADR-035 adopted RAES SDL as APTL's scenario authoring surface and wired APTL in
