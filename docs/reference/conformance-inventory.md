@@ -120,6 +120,7 @@ on the documentation site at `reference/schemas/`.
 | ID | Item | Source | Class | Coverage |
 | --- | --- | --- | --- | --- |
 | file.aptl-json | `aptl.json`: each object rejects an unknown field. Schema: `aptl-config.schema.json`. | Configuration models | contract | `cases/config.txtar`, `cases/lab-init.txtar` |
+| file.project-dotenv | The selected project's `.env` provides project credential input. Explicit grants control access to external credentials. The Python release also writes selected startup-generated values to this file. | ADR-029, ADR-052, and the [port design](../architecture/issue-1749-go-env-credentials-design.md) | contract | Go port 08c and `vectors/project-dotenv.json` for the parser |
 | file.lab-assets | The lab assets and the default `aptl.json` that `lilrae lab init` writes; it refuses to overwrite them without `--force`. | DEP-008; installed assets | contract | `cases/lab-init.txtar` |
 | file.run-store | The run store `<run_storage.local_path>/<run_id>/manifest.json`, with `./runs` by default. | Run store | contract | `cases/runs.txtar`, `lab/lifecycle.txtar` |
 | file.run-record | `aptl.run-record/v2`, the `manifest.json` of a lab start. Schema: `run-record.schema.json`. | Run record writer | contract | `lab/lifecycle.txtar` |

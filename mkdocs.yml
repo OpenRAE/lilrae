@@ -248,6 +248,7 @@ nav:
       - "Issue #1747 Configuration Design": architecture/issue-1747-go-config-design.md
       - "Issue #1748 Project State and Lifecycle Locks Design": architecture/issue-1748-go-project-state-design.md
       - "Issue #1748 Project State and Lifecycle Lock Preflight": architecture/issue-1748-project-state-preflight.md
+      - "Issue #1749 Project Environment and Credential Sources": architecture/issue-1749-go-env-credentials-design.md
       - "Issue #1751 SSH Design": architecture/issue-1751-go-ssh-design.md
       - "Issue #1510 Code Quality Architecture Preflight": architecture/issue-1510-code-quality-preflight.md
       - "Issue #1372 Capture Spec Version Preflight": architecture/issue-1372-capture-spec-version-preflight.md
@@ -319,6 +320,8 @@ nav:
     - Scenario environment and Docker authority: getting-started/environment-bindings.md
     - Overview: architecture/index.md
     - Go Architecture: architecture/go-architecture.md
+    - Go Range Runtime: architecture/go-range-runtime.md
+    - Go Range Runtime Security: architecture/go-range-runtime-security.md
     - RAES Consumer Inventory: architecture/raes-consumer-inventory.md
     - Documentation authority: architecture/documentation-boundaries.md
     - Trial serving: architecture/trial-serving.md
@@ -417,6 +420,8 @@ nav:
     - ADR-068 Merge Queue for the dev Branch: adrs/adr-068-dev-merge-queue.md
     - ADR-069 Shared Containment Wrapper: adrs/adr-069-shared-containment-wrapper.md
     - ADR-071 Runtime Readback Reports Realized State: adrs/adr-071-runtime-readback-reports-realized-state.md
+    - ADR-072 One Live RAE Owner per Range: adrs/adr-072-one-live-rae-owner-per-range.md
+    - ADR-073 Read-Only Project Credential Sources: adrs/adr-073-read-only-project-credential-sources.md
 
 extra:
   social:

@@ -11,6 +11,12 @@ ADR-052, ADR-055, ADR-065, and ADR-066 already establish these boundaries.
 The [#1510 preflight](issue-1510-code-quality-preflight.md) remains the
 cross-cutting concern inventory.
 
+## Go cutover decision for issue #1749
+
+[ADR-073](../adrs/adr-073-read-only-project-credential-sources.md) supersedes the earlier assumption that Go startup writes to the project `.env`.
+The [issue design](issue-1749-go-env-credentials-design.md) governs the read-only resolver.
+The source observations below document the Python release and earlier port plan.
+
 ## Requirement interpretation and compatibility
 
 INF-006 predates the current credential-source and generated-Compose rules.
@@ -60,7 +66,7 @@ module structure to copy into Go.
 | Shared Go mechanisms | `internal/canonical`, `digest`, `clock`, `wait`, `securefile`, `filelock`, and `httpclient` already exist. Build on their public contracts. Go port 07 owns shared redaction; the process package is assigned to #1607 and is not present at this baseline. Do not create competing fallbacks for unfinished dependencies. |
 
 The actual package names, components, imports, and model changes belong in
-`issue-1559-<topic>-design.md` front matter before code. Apply ADR-065's layer
+`issue-<number>-<topic>-design.md` front matter before code. Apply ADR-065's layer
 rules and run `go run -C tools ./cmd/archcheck design -base origin/go-cutover <note>`.
 This preflight does not enroll speculative packages or amend the model.
 

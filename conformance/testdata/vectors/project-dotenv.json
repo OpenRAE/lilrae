@@ -1,0 +1,121 @@
+{
+  "corpus": 1,
+  "scheme": "project-dotenv",
+  "version": "Python release",
+  "owner": "aptl.core.env.load_dotenv",
+  "cases": [
+    {
+      "id": "quotes-and-equals",
+      "input": "PLAIN=simple\nDOUBLE=\"two words\"\nSINGLE='value=='\n",
+      "expect": {
+        "value": {
+          "PLAIN": "simple",
+          "DOUBLE": "two words",
+          "SINGLE": "value=="
+        }
+      }
+    },
+    {
+      "id": "comments",
+      "input": " # a comment\nUNQUOTED=value # note\nHASH=value#suffix\nQUOTED=\"value # suffix\" # note\n",
+      "expect": {
+        "value": {
+          "UNQUOTED": "value # note",
+          "HASH": "value#suffix",
+          "QUOTED": "\"value # suffix\" # note"
+        }
+      },
+      "note": "Compose removes inline comments after a space or a closing quote."
+    },
+    {
+      "id": "escapes-and-multiline",
+      "input": "DOUBLE=\"one\\ntwo\"\nSINGLE='one\\ntwo'\nMULTI='line one\nline two'\n",
+      "expect": {
+        "value": {
+          "DOUBLE": "one\\ntwo",
+          "SINGLE": "one\\ntwo",
+          "MULTI": "'line one"
+        }
+      },
+      "note": "Compose decodes double-quoted escapes and supports multiline values."
+    },
+    {
+      "id": "export-and-duplicates",
+      "input": "export EXPORTED=present\nexport\tTABBED=present\nDUP=first\nDUP=last\n",
+      "expect": {
+        "value": {
+          "EXPORTED": "present",
+          "export\tTABBED": "present",
+          "DUP": "last"
+        }
+      },
+      "note": "Compose accepts a tab after export. Both keep the last assignment."
+    },
+    {
+      "id": "empty-and-unset",
+      "input": "EMPTY=\nINHERIT\nUNSET\n",
+      "expect": {
+        "value": {
+          "EMPTY": ""
+        }
+      },
+      "note": "Compose looks up the bare names. Both keep the empty assignment."
+    },
+    {
+      "id": "interpolation",
+      "input": "BASE=local\nUNQUOTED=$BASE\nDOUBLE=\"${SELECTED:-default}\"\nSINGLE='$BASE'\nLITERAL=\"$$BASE\"\nDEFAULT=${MISSING:-default}\n",
+      "expect": {
+        "value": {
+          "BASE": "local",
+          "UNQUOTED": "$BASE",
+          "DOUBLE": "${SELECTED:-default}",
+          "SINGLE": "$BASE",
+          "LITERAL": "$$BASE",
+          "DEFAULT": "${MISSING:-default}"
+        }
+      },
+      "note": "Compose expands unquoted and double-quoted expressions."
+    },
+    {
+      "id": "bom-and-colon",
+      "input": "\ufeffFIRST=one\nNEXT: two\n",
+      "expect": {
+        "value": {
+          "\ufeffFIRST": "one"
+        }
+      },
+      "note": "Compose removes the initial byte order mark and accepts colon assignments."
+    },
+    {
+      "id": "unterminated-quote",
+      "input": "VALUE='open\n",
+      "expect": {
+        "value": {
+          "VALUE": "'open"
+        }
+      },
+      "note": "Compose rejects an unterminated quote."
+    },
+    {
+      "id": "unset-required-expression",
+      "input": "VALUE=${MISSING:?synthetic input}\n",
+      "expect": {
+        "value": {
+          "VALUE": "${MISSING:?synthetic input}"
+        }
+      },
+      "note": "Compose rejects an unset required expression."
+    },
+    {
+      "id": "windows-line-endings",
+      "input": "ONE=first\r\nTWO=\"second\"\r\nEMPTY=\r\n",
+      "expect": {
+        "value": {
+          "ONE": "first",
+          "TWO": "second",
+          "EMPTY": ""
+        }
+      }
+    }
+  ]
+}

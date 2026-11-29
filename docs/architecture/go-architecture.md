@@ -25,6 +25,7 @@ flowchart TB
     subgraph layer_core[core]
         component_configuration[configuration]
         component_project_state[project-state]
+        component_project_environment[project-environment]
         component_ssh_material[ssh-material]
     end
     subgraph layer_foundation[foundation]
@@ -79,6 +80,8 @@ flowchart TB
     component_project_state --> component_configuration
     component_project_state --> component_secure_file
     component_project_state --> component_file_lock
+    component_project_environment --> component_configuration
+    component_project_environment --> component_secure_file
     component_ssh_material --> component_project_state
     component_ssh_material --> component_secure_file
     component_ssh_material --> component_file_lock

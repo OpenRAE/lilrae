@@ -75,6 +75,9 @@ code. The [RAES consumer inventory](raes-consumer-inventory.md) lists the RAES
 and env-packs names that LilRAE uses, and the upstream issue that owns each
 capability in Go.
 
+[Go range runtime architecture](go-range-runtime.md) defines the runtime owner and recovery.
+[Go range runtime security](go-range-runtime-security.md) defines caller identity, authorization, and credential flow.
+
 ## Preflights
 
 These links lead to design constraints and historical records.
@@ -91,6 +94,7 @@ Current explanations and successor ADRs determine which design remains applicabl
 - [Issue #1747 Configuration Design](issue-1747-go-config-design.md)
 - [Issue #1748 Project State and Lifecycle Locks Design](issue-1748-go-project-state-design.md)
 - [Issue #1748 Project State and Lifecycle Lock Preflight](issue-1748-project-state-preflight.md)
+- [Issue #1749 Project Environment and Credential Sources](issue-1749-go-env-credentials-design.md)
 - [Issue #1751 SSH Design](issue-1751-go-ssh-design.md)
 - [Issue #1559 Configuration, State, and Key Material Design](issue-1559-go-config-state-keys-design.md)
 - [Issue #1559 Configuration and Trust Boundaries (CLI-007)](issue-1559-config-trust-preflight.md)
