@@ -68,7 +68,8 @@ def test_the_directory_sync_sees_only_the_published_name(
         tmp_path, "blobs", iter(_CHUNKS), reserve_fraction=0.0
     )
 
-    assert seen and all(names == [_DIGEST] for names in seen)
+    assert seen
+    assert all(names == [_DIGEST] for names in seen)
     assert _names(blobs) == [_DIGEST]
 
 

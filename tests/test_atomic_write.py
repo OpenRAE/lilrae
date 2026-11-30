@@ -208,11 +208,17 @@ class TestCheckedWrites:
 
 class TestStagedFile:
     def test_an_unpublished_staged_file_is_removed(self, tmp_path):
-        with pytest.raises(RuntimeError, match="abandon"):
-            with open_staged_file(tmp_path, hint="archive") as staged:
-                staged.handle.write(b"partial")
-                assert staged.temporary_path.exists()
+        staged = open_staged_file(tmp_path, hint="archive")
+        staged.handle.write(b"partial")
+        temporary = staged.temporary_path
+        assert temporary.exists()
+
+        def abandon() -> None:
+            with staged:
                 raise RuntimeError("abandon")
+
+        with pytest.raises(RuntimeError, match="abandon"):
+            abandon()
 
         assert list(tmp_path.iterdir()) == []
 
