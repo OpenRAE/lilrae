@@ -106,6 +106,7 @@ The command pass must emit unchanged source text once and replace each matched c
 
 Target matching must reuse both accepted and rejected host checks within one scan.
 Its value-scan memory must stay constant on a long value.
+A Python value loop must be possessive or use one character class, so the regex engine keeps no state for each character.
 
 Python capture redaction removes the supplied grants from decoded text before ordinary pattern matching.
 It uses the same UTF-8 decoding with replacement for byte values as ordinary redaction.

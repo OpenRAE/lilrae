@@ -66,6 +66,13 @@ A binary search finds the segment of each match; the other work is linear:
 | Flag values | A quoted value stops at the next quote. A bare value and the separator have one extent. |
 | Impacket targets | A value scan starts after the reach of the last scan, and each host result is computed once for each pass. The scan memory is constant. |
 
+The windows also limited memory.
+CPython keeps backtracking state for each iteration of a greedy group loop, about 120 bytes for each character of a long value.
+In Python, the long-flag prefix and the value loops of the flag and key-value patterns are now possessive.
+A backslash is consumed only as an escape, and every other character only by its class, so each loop has one parse.
+Thus the possessive loops find the same matches and keep no state for each character.
+V8 keeps no such state, so the TypeScript patterns do not change.
+
 ## Impacket host results
 
 Many candidate users can reach the same `@`.
@@ -109,7 +116,7 @@ The caller boundary is the trust boundary: the redactor returns a copy before th
 | Credentials in commands | A quoted program name hides the tool family. | Classification after quote removal. | A corpus case for each family. |
 | Credentials in long text | A window edge splits a pair or hides the tool. | One scan of the whole string. | Corpus cases before, at, and after the old edge, and with a distant program name. |
 | Grants in bytes | Bytes skip grant erasure. | Decode, then erase. | A focused Python test. |
-| Redactor availability | Hostile input makes the work or memory super-linear. | Passes of O(n log n) work, the host cache, and the constant scan memory. | Time-bound tests on hostile input of 256 KiB, four times the former window, and a peak-memory test on a long value. |
+| Redactor availability | Hostile input makes the work or memory super-linear. | Passes of O(n log n) work, the host cache, the constant scan memory, and possessive value loops in Python. | Time-bound tests on hostile input of 256 KiB, four times the former window, and a peak-memory test on a long value. |
 
 Residual risk: quote removal follows the segment scanner, not the full shell grammar.
 For example, it does not expand variables or `$'...'` strings.

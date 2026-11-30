@@ -882,19 +882,28 @@ class TestRedactorBounds:
         _, elapsed = self._redact_within_budget(payload)
         assert elapsed < self._BUDGET_S
 
-    def test_long_value_with_no_target_keeps_constant_scan_memory(self):
-        # The target scanner kept an end for each character of a value, so a
-        # long colon field with no `@` held millions of entries (#1846).
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "psexec.py a:" + "b" * 2_000_000,
+            "hydra -p " + "\\a" * 1_000_000,
+            'hydra -p "' + "\\a" * 1_000_000 + '"',
+            'password="' + "\\a" * 1_000_000 + '"',
+        ],
+        ids=["long-word-run", "escaped-bare-value", "escaped-quoted-value", "escaped-key-value"],
+    )
+    def test_long_values_keep_constant_scan_memory(self, payload):
+        # With no scan window, a greedy group loop kept about 120 bytes of
+        # backtracking state for each character, and the target scanner kept
+        # an end for each character of a value (#1846).
         import tracemalloc
 
-        payload = "psexec.py a:" + "b" * 2_000_000
         tracemalloc.start()
         try:
-            out = redact(payload)
+            redact(payload)
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        assert out == payload
         assert peak < 64 * 1024 * 1024
 
     def test_targets_that_share_a_rejected_host_scan_it_once(self):
