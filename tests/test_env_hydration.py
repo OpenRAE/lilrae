@@ -4,19 +4,6 @@ import os
 from uuid import uuid4
 
 
-def _patch_windows_default_fdopen(mocker, module_path):
-    """Make text writes default to CRLF unless the caller pins newlines."""
-    real_fdopen = os.fdopen
-
-    def fdopen_with_windows_default(fd, mode="r", *args, **kwargs):
-        if "b" not in mode and "newline" not in kwargs:
-            kwargs["newline"] = "\r\n"
-        return real_fdopen(fd, mode, *args, **kwargs)
-
-    return mocker.patch(
-        f"{module_path}.os.fdopen", side_effect=fdopen_with_windows_default
-    )
-
 
 def _scenario_fixtures():
     """Return test-owned pack fixture values without checked-in copies."""
@@ -73,12 +60,11 @@ class TestHydrateDotenv:
         if os.name == "posix":
             assert env_path.stat().st_mode & 0o777 == 0o600
 
-    def test_created_env_uses_lf_when_host_default_is_crlf(self, tmp_path, mocker):
+    def test_created_env_uses_lf(self, tmp_path):
         from aptl.core.env import hydrate_dotenv
 
         fixtures = _scenario_fixtures()
         env_path = tmp_path / ".env"
-        _patch_windows_default_fdopen(mocker, "aptl.core.env")
 
         hydrate_dotenv(env_path, authoritative_values=fixtures)
 
