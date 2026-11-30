@@ -10,14 +10,14 @@ cp _head/calc.go calc/calc.go
 cp _head/fails_test.go calc/calc_test.go
 exec git add --all
 exec git commit --quiet --message=fix
-exec bash $GATES regression base 7 true
+exec bash $GATES regression base 7 true $PLATFORM
 stdout 'issue #7, bug label true, 1 test\(s\) replayed'
 
 # A regression test that passes on the base revision fails the gate.
 cp _head/passes_test.go calc/calc_test.go
 exec git add --all
 exec git commit --quiet --message=weak
-! exec bash $GATES regression base 7 true
+! exec bash $GATES regression base 7 true $PLATFORM
 stdout 'TestValue: the test passed on the base revision; it must fail there'
 
 -- go.mod --

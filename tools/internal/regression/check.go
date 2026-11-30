@@ -22,6 +22,11 @@ type Config struct {
 	Issue int
 	// Bug reports that the issue has the bug label.
 	Bug bool
+	// Platforms lists the GOOS/GOARCH targets where a run of the check
+	// replays the tests, for example linux/amd64. Each run replays the tests
+	// whose file its host builds. Platforms must hold the host. Empty means
+	// the host alone.
+	Platforms []string
 }
 
 // Test identifies a test function.
@@ -48,8 +53,12 @@ func (f Finding) String() string {
 type Report struct {
 	// Base and Head are the full names of the compared commits.
 	Base, Head string
-	// Selected lists the tests that the check replayed.
+	// Selected lists the tests that the check replayed on the host.
 	Selected []Test
+	// Elsewhere lists the selected tests whose file the host does not build,
+	// but another target of [Config.Platforms] builds. The run of the check on
+	// that platform replays them.
+	Elsewhere []Test
 	// Findings lists the violations. The check passed when it is empty.
 	Findings []Finding
 }
@@ -58,6 +67,10 @@ type Report struct {
 // working tree must hold the head revision. Check returns an error when it
 // cannot complete, and a report with findings when the change breaks a rule.
 func Check(ctx context.Context, cfg Config) (Report, error) {
+	platforms, err := checkPlatforms(cfg.Platforms)
+	if err != nil {
+		return Report{}, err
+	}
 	root, err := git.TopLevel(ctx, cfg.Repo)
 	if err != nil {
 		return Report{}, err
@@ -90,6 +103,11 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 				"but the change adds or changes no test with \"regression: #%d\"", cfg.Issue),
 		})
 	}
+	var unbuilt []Finding
+	if report.Selected, report.Elsewhere, unbuilt, err = byPlatform(ctx, root, report.Selected, platforms); err != nil {
+		return Report{}, err
+	}
+	report.Findings = append(report.Findings, unbuilt...)
 	if len(report.Selected) == 0 {
 		return report, nil
 	}

@@ -3,6 +3,7 @@ package regression_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,6 +48,20 @@ func (r *repo) check(base string, issue int, bug bool) regression.Report {
 	}
 	return report
 }
+
+// checkOn runs the check from base to HEAD for the GOOS/GOARCH targets
+// platforms and returns the report.
+func (r *repo) checkOn(base string, issue int, bug bool, platforms []string) regression.Report {
+	r.t.Helper()
+	report, err := regression.Check(r.t.Context(), regression.Config{Repo: r.Dir, Base: base, Issue: issue, Bug: bug, Platforms: platforms})
+	if err != nil {
+		r.t.Fatalf("Check(base %s, issue %d, bug %t, platforms %q) returned error %v", base, issue, bug, platforms, err)
+	}
+	return report
+}
+
+// host is the GOOS/GOARCH target of the go command of the tests.
+const host = runtime.GOOS + "/" + runtime.GOARCH
 
 // messages returns the findings as strings.
 func messages(report regression.Report) []string {
@@ -412,11 +427,10 @@ func TestCheckRejectsATestThatDoesNotRunOrHasNoModule(t *testing.T) {
 			wants: []string{"TestValue: the test does not build on the base revision", "TestValue: the test does not build on the head revision"},
 		},
 		{
-			name: "build tag",
-			base: map[string]string{"go.mod": goMod, "calc/calc.go": valueSource("1")},
-			head: map[string]string{"calc/calc_test.go": "//go:build fixture\n\n" + valueTest("// regression: #7\n", "")},
-			wants: []string{"TestValue: the test did not run on the base revision; it must fail there",
-				"TestValue: the test did not run on the head revision; it must pass there"},
+			name:  "build tag",
+			base:  map[string]string{"go.mod": goMod, "calc/calc.go": valueSource("1")},
+			head:  map[string]string{"calc/calc_test.go": "//go:build fixture\n\n" + valueTest("// regression: #7\n", "")},
+			wants: []string{"TestValue: no platform of the check (" + host + ") builds the test file, so no run replays the test"},
 		},
 		{
 			name:  "no module on the base revision",
@@ -667,5 +681,105 @@ func TestCheckQuotesAtMostFiveLinesOfBuildOutput(t *testing.T) {
 				t.Errorf("finding %q quotes more than five lines of build output", got[0])
 			}
 		})
+	}
+}
+
+// plan9Test returns a regression test for issue 7 whose file has the build
+// constraint expr. No product platform is plan9, so the host never builds it.
+func plan9Test(expr string) string {
+	return "//go:build " + expr + "\n\npackage calc\n\nimport \"testing\"\n\n// regression: #7\nfunc TestValue(t *testing.T) {\n\tt.Fatal(\"plan9\")\n}\n"
+}
+
+func TestCheckLeavesATestThatOnlyAnotherPlatformBuildsToThatPlatform(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	base := r.Commit(map[string]string{"go.mod": goMod, "calc/calc.go": valueSource("1")})
+	r.Commit(map[string]string{"calc/calc.go": valueSource("2"), "calc/calc_test.go": plan9Test("plan9 && amd64")})
+
+	report := r.checkOn(base, 7, true, []string{host, "plan9/amd64"})
+
+	if got := messages(report); len(got) != 0 {
+		t.Errorf("findings = %q, want none: the bug label rule counts a test that another platform replays", got)
+	}
+	if len(report.Selected) != 0 {
+		t.Errorf("Selected = %v, want none: the host does not build the test", report.Selected)
+	}
+	want := []regression.Test{{File: "calc/calc_test.go", Name: "TestValue"}}
+	if diff := cmp.Diff(want, report.Elsewhere); diff != "" {
+		t.Errorf("Elsewhere mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestCheckSelectsWithTheFeatureTagsOfEachTarget(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	base := r.Commit(map[string]string{"go.mod": goMod, "calc/calc.go": valueSource("1")})
+	r.Commit(map[string]string{"calc/calc.go": valueSource("2"), "calc/calc_test.go": plan9Test("freebsd && arm64.v8.0")})
+
+	report := r.checkOn(base, 7, false, []string{host, "freebsd/arm64"})
+
+	if got := messages(report); len(got) != 0 {
+		t.Errorf("findings = %q, want none: freebsd/arm64 has the feature tag arm64.v8.0", got)
+	}
+	want := []regression.Test{{File: "calc/calc_test.go", Name: "TestValue"}}
+	if diff := cmp.Diff(want, report.Elsewhere); diff != "" {
+		t.Errorf("Elsewhere mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestCheckRejectsATestThatNoPlatformBuilds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		expr      string
+		platforms []string
+		want      string
+	}{
+		{name: "host only", expr: "plan9", platforms: nil, want: "TestValue: no platform of the check (" + host + ") builds the test file"},
+		// The architecture of each target decides the match, not the
+		// architecture of the host.
+		{name: "other architecture", expr: "plan9 && arm64", platforms: []string{host, "plan9/amd64"}, want: "no platform of the check (" + host + ",plan9/amd64) builds"},
+		// cgo is off for each target, because the replay runs with cgo off.
+		{name: "cgo", expr: "plan9 && cgo", platforms: []string{host, "plan9/amd64"}, want: "builds the test file, so no run replays the test"},
+		// The feature tags of the host architecture do not apply to a target
+		// with another architecture.
+		{name: "host feature tag", expr: "freebsd && (amd64.v1 || arm64.v8.0)", platforms: []string{host, "freebsd/riscv64"}, want: "builds the test file, so no run replays the test"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+			base := r.Commit(map[string]string{"go.mod": goMod, "calc/calc.go": valueSource("1")})
+			r.Commit(map[string]string{"calc/calc.go": valueSource("2"), "calc/calc_test.go": plan9Test(tc.expr)})
+
+			report := r.checkOn(base, 7, false, tc.platforms)
+
+			requireOneFinding(t, report, tc.want)
+			if len(report.Selected)+len(report.Elsewhere) != 0 {
+				t.Errorf("Selected = %v, Elsewhere = %v, want neither to hold the test", report.Selected, report.Elsewhere)
+			}
+		})
+	}
+}
+
+func TestCheckRefusesInvalidPlatforms(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		platforms []string
+		want      string
+	}{
+		{platforms: []string{"plan9/amd64"}, want: "the platforms plan9/amd64 do not hold the host " + host},
+		{platforms: []string{host, "plan9"}, want: `the platform "plan9" is not GOOS/GOARCH`},
+		{platforms: []string{host, "/amd64"}, want: `the platform "/amd64" is not GOOS/GOARCH`},
+		{platforms: []string{host, "plan9/"}, want: `the platform "plan9/" is not GOOS/GOARCH`},
+		{platforms: []string{host, "plan9/amd64/v2"}, want: `the platform "plan9/amd64/v2" is not GOOS/GOARCH`},
+	}
+	r := newRepo(t)
+	base := r.Commit(map[string]string{"go.mod": goMod})
+	for _, tc := range tests {
+		_, err := regression.Check(t.Context(), regression.Config{Repo: r.Dir, Base: base, Issue: 7, Platforms: tc.platforms})
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("Check(platforms %q) error = %v, want %q", tc.platforms, err, tc.want)
+		}
 	}
 }

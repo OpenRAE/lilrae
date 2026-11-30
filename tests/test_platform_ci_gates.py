@@ -634,7 +634,36 @@ def test_go_gates_block_and_are_required_on_go_cutover() -> None:
     assert "go-cross-platform" in jobs["sonarcloud"]["needs"]
     downloads = [step.get("with", {}) for step in jobs["sonarcloud"]["steps"]]
     assert {"pattern": "go-coverage-*", "path": "go-coverage/"} in downloads
-    assert jobs["go-regression"]["permissions"] == {"contents": "read", "issues": "read"}
+    assert jobs["go-regression-replay"]["permissions"] == {"contents": "read", "issues": "read"}
+    assert jobs["go-regression"]["permissions"] == {}
+
+
+def test_go_regression_replays_on_each_platform_behind_one_required_check() -> None:
+    """Each product platform replays the tests that it builds (#1818).
+
+    The required check "Go regression tests" passes only when the replay
+    passed on each platform. The GOOS/GOARCH targets of the check match the
+    matrix one to one, so a test that no runner builds fails each run.
+    """
+
+    jobs = _jobs()
+    replay = jobs["go-regression-replay"]
+    # Each runner has one distinct target, so each target has a run.
+    runners = {"ubuntu-latest": "linux/amd64", "macos-latest": "darwin/arm64", "windows-latest": "windows/amd64"}
+    assert replay["strategy"]["matrix"]["os"] == list(runners)
+    assert replay["strategy"]["fail-fast"] is False
+    assert replay["env"]["REGRESSION_PLATFORMS"] == ",".join(runners.values())
+    assert replay["if"] == jobs["go-regression"]["if"]
+    assert "continue-on-error" not in replay
+    assert replay["steps"][0]["name"] == "Validate check selection"
+    run = next(step["run"] for step in replay["steps"] if step.get("name") == "Replay the regression tests of the pull request")
+    assert 'go-gates.sh regression "$BASE_SHA" "$ISSUE" "$BUG" "$REGRESSION_PLATFORMS"' in run
+
+    gate = jobs["go-regression"]
+    assert gate["needs"] == ["changes", "go-regression-replay"]
+    result = gate["steps"][-1]
+    assert result["env"] == {"REPLAY_RESULT": "${{ needs.go-regression-replay.result }}"}
+    assert result["run"] == 'test "$REPLAY_RESULT" = success'
 
 
 def test_go_product_tests_and_mutation_run_on_macos_and_windows() -> None:
@@ -708,7 +737,7 @@ def test_go_regression_keeps_the_token_away_from_the_replay() -> None:
     checkout gets a token or a secret.
     """
 
-    steps = _jobs()["go-regression"]["steps"]
+    steps = _jobs()["go-regression-replay"]["steps"]
     names = [step.get("name", step.get("uses", "")) for step in steps]
     checkout = next(i for i, step in enumerate(steps) if step.get("uses", "").startswith("actions/checkout@"))
     with_token = [i for i, step in enumerate(steps) if any("github.token" in str(v) or "secrets." in str(v) for v in step.get("env", {}).values())]

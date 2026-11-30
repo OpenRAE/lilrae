@@ -22,13 +22,20 @@ func junction(t *testing.T, name, target string) {
 	}
 }
 
-func TestObserveIsBusyAndUnsupportedOnWindows(t *testing.T) {
+// TestObserveIsUnsupportedNotBusyOnWindows proves that a missing shared lock
+// is not reported as a busy owner.
+//
+// regression: #1818
+func TestObserveIsUnsupportedNotBusyOnWindows(t *testing.T) {
 	root := newProject(t)
 	err := Observe(root, func(string) error {
 		t.Error("the callback ran after a refusal")
 		return nil
 	})
-	wantRefusal(t, err, ErrBusy, textBusy)
+	wantRefusal(t, err, ErrUnavailable, "the shared lifecycle lock is not supported on this platform")
+	if errors.Is(err, ErrBusy) {
+		t.Errorf("Observe() = %v, want an error that does not match ErrBusy", err)
+	}
 	if !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("Observe() = %v, want an error that matches errors.ErrUnsupported", err)
 	}

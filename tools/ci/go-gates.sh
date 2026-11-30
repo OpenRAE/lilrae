@@ -9,7 +9,7 @@
 #   tools/ci/go-gates.sh osv
 #   tools/ci/go-gates.sh mutation [BASE [MODULE...]]
 #   tools/ci/go-gates.sh fuzz [FUZZTIME]
-#   tools/ci/go-gates.sh regression BASE ISSUE BUG
+#   tools/ci/go-gates.sh regression BASE ISSUE BUG PLATFORMS
 #   tools/ci/go-gates.sh architecture [BASE ISSUE PROMOTION]
 #
 # The modules are the go.mod files that Git tracks in the repository of the
@@ -30,7 +30,7 @@ mutation_workers=2
 mutation_timeout_coefficient=10
 
 usage() {
-    sed -n '4,12s/^# //p' "${BASH_SOURCE[0]}" >&2
+    sed -n '4,13s/^# //p' "${BASH_SOURCE[0]}" >&2
     exit 2
 }
 
@@ -188,9 +188,12 @@ fuzz() {
     done
 }
 
+# regression replays the regression tests of ISSUE. PLATFORMS lists the
+# GOOS/GOARCH targets where CI runs this gate, and each run replays the tests
+# that its host builds.
 regression() {
-    local base=$1 issue=$2 bug=$3 args
-    args=(-repo "$repo" -base "$base" -issue "$issue")
+    local base=$1 issue=$2 bug=$3 platforms=$4 args
+    args=(-repo "$repo" -base "$base" -issue "$issue" -platforms "$platforms")
     if [[ "$bug" == true ]]; then
         args+=(-bug)
     fi
@@ -222,8 +225,8 @@ case $gate in
     *) usage ;;
 esac
 if [[ "$gate" == regression ]]; then
-    (($# == 4)) || usage
-    regression "$2" "$3" "$4"
+    (($# == 5)) || usage
+    regression "$2" "$3" "$4" "$5"
     exit 0
 fi
 if [[ "$gate" == architecture ]]; then

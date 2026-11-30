@@ -114,8 +114,9 @@ func mutate(ctx context.Context, root, trialOwner string, fn func(ctx context.Co
 // Observe holds the shared lifecycle lock of the project root of dir while
 // fn runs, and returns the error of fn. Observers overlap, and they exclude
 // a mutation. Observe does not join a held lock. Windows has no shared lock,
-// so there Observe returns an error that matches both ErrBusy, as in the
-// Python release, and [errors.ErrUnsupported].
+// so there Observe returns an error that matches both ErrUnavailable, as in
+// the Python release, and [errors.ErrUnsupported]. Its text states that the
+// shared lock is not supported.
 func Observe(dir string, fn func(root string) error) (err error) {
 	root, err := ProjectRoot(dir)
 	if err != nil {
@@ -161,11 +162,10 @@ func lockFile(dir *securefile.Dir, mode filelock.Mode) (*os.File, error) {
 	}
 	if lockErr := filelock.TryLock(file, mode); lockErr != nil {
 		cause := errors.Join(lockErr, file.Close())
-		// Python reports a missing shared lock as busy too.
-		if errors.Is(lockErr, filelock.ErrBusy) || errors.Is(lockErr, errors.ErrUnsupported) {
+		if errors.Is(lockErr, filelock.ErrBusy) {
 			return nil, &refusal{text: textBusy, kind: ErrBusy, cause: cause}
 		}
-		return nil, unavailable(cause)
+		return nil, lockFailure(mode, lockErr, cause)
 	}
 	return file, nil
 }

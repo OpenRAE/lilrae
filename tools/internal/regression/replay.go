@@ -300,7 +300,7 @@ func goTest(ctx context.Context, moduleDir, pkg, name string) (testRun, error) {
 	// an identifier from the Go parser, and pkg is a "./" path in the module.
 	cmd := exec.CommandContext(ctx, "go", "test", "-json", "-count=1", "-run", "^"+name+"$", pkg) //nolint:gosec // G204: fixed program, argv without a shell.
 	cmd.Dir = moduleDir
-	cmd.Env = append(os.Environ(), "GOWORK=off")
+	cmd.Env = goEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -329,4 +329,13 @@ func goTest(ctx context.Context, moduleDir, pkg, name string) (testRun, error) {
 		}
 	}
 	return run, nil
+}
+
+// goEnv returns the environment of each go command of the check, with extra
+// settings last. The test file selection for each platform and the replay
+// share it, so a file that the selection gives the host builds in the replay.
+// cgo is off, so each run selects the files of each target with the same
+// settings.
+func goEnv(extra ...string) []string {
+	return append(append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0"), extra...)
 }
