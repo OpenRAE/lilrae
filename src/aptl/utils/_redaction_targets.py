@@ -9,8 +9,8 @@ them::
 
 The regex engine scanned the value again from each candidate start, which is
 quadratic on text such as ``u:x!u:x!...``. Each part of a target here has one
-possible extent, so the scan keeps the end of each value it has found and
-stays linear. Mirror any change in ``redaction-targets.ts``.
+possible extent, so the scan reuses its last value scan and the host result of
+each ``@``, and stays linear. Mirror any change in ``redaction-targets.ts``.
 """
 
 from __future__ import annotations
@@ -67,6 +67,21 @@ class _TargetMatch:
         return self._text[start:end]
 
 
+class _ValueScan:
+    """The extent of the last value scan of one matcher pass.
+
+    A value starts after a colon or an opening quote, never after a
+    backslash. Thus a scan that covered a later value start landed on it, and
+    the value from that start has the same end. One record keeps the memory
+    constant on a long value.
+    """
+
+    def __init__(self) -> None:
+        self.start = -1
+        self.reach = -2
+        self.end = -1
+
+
 class ImpacketTargetPattern:
     """One value form of an impacket positional target: ``"``, ``'``, or bare."""
 
@@ -89,7 +104,8 @@ class ImpacketTargetPattern:
     def _matches(self, text: str) -> list[_TargetMatch]:
         """Return the matches that do not overlap, from left to right."""
         matches: list[_TargetMatch] = []
-        ends: dict[int, int] = {}
+        scan = _ValueScan()
+        hosts: dict[int, int | None] = {}
         cursor = 0
         # A target starts where a run of user characters starts, and a colon
         # ends the run. The lookbehind of the former regex also rejects a
@@ -98,58 +114,70 @@ class ImpacketTargetPattern:
             start = candidate.start()
             if start < cursor or (start and text[start - 1] in ":@"):
                 continue
-            match = self._match_at(text, start, candidate.end() - 1, ends)
+            match = self._match_at(text, start, candidate.end() - 1, scan, hosts)
             if match is not None:
                 matches.append(match)
                 cursor = match.end()
         return matches
 
     def _match_at(
-        self, text: str, start: int, user_end: int, ends: dict[int, int]
+        self,
+        text: str,
+        start: int,
+        user_end: int,
+        scan: _ValueScan,
+        hosts: dict[int, int | None],
     ) -> _TargetMatch | None:
-        """Return the target that starts at ``start``, if one does."""
-        value = self._value_span(text, user_end, ends)
-        host_end = _host_end(text, value[2]) if value else None
+        """Return the target that starts at ``start``, if one does.
+
+        ``hosts`` keeps the host result of each ``@``, also a rejection, so
+        that many candidates that reach the same ``@`` scan its host once.
+        """
+        value = self._value_span(text, user_end, scan)
+        host_end = None
+        if value is not None:
+            at = value[2]
+            if at not in hosts:
+                hosts[at] = _host_end(text, at)
+            host_end = hosts[at]
         if value is None or host_end is None:
             return None
         spans = ((start, host_end), (start, user_end), value[:2], (value[2] + 1, host_end))
         return _TargetMatch(text, spans)
 
     def _value_span(
-        self, text: str, user_end: int, ends: dict[int, int]
+        self, text: str, user_end: int, scan: _ValueScan
     ) -> tuple[int, int, int] | None:
         """Return the value start, the value end, and the index of ``@``."""
         opening = text[user_end + 1 : user_end + 1 + len(self._quote)]
         if text[user_end : user_end + 1] != ":" or opening != self._quote:
             return None
         value_start = user_end + 1 + len(self._quote)
-        value_end = self._value_end(text, value_start, ends)
+        value_end = self._value_end(text, value_start, scan)
         at = value_end + len(self._quote)
         empty_bare = not self._quote and value_end == value_start
         if value_end < 0 or empty_bare or text[at : at + 1] != "@":
             return None
         return value_start, value_end, at
 
-    def _value_end(self, text: str, start: int, ends: dict[int, int]) -> int:
+    def _value_end(self, text: str, start: int, scan: _ValueScan) -> int:
         """Return where the value that starts at ``start`` stops.
 
         A quoted value stops at its closing quote, or at -1 when it has none.
         A bare value stops before ``@``, white space, or a backslash with no
-        escaped character. ``ends`` keeps each result, so that a later
-        candidate does not scan the same characters again.
+        escaped character. A start that the last scan covered reuses its end,
+        so a later candidate does not scan the same characters again.
         """
-        path: list[int] = []
+        if scan.start <= start <= scan.reach:
+            return scan.end
         index = start
-        while index not in ends:
-            step = self._step(text, index)
-            if step <= 0:
-                ends[index] = index if step == 0 else -1
-                break
-            path.append(index)
+        step = self._step(text, index)
+        while step > 0:
             index += step
-        for visited in path:
-            ends[visited] = ends[index]
-        return ends[index]
+            step = self._step(text, index)
+        scan.start, scan.reach = start, index
+        scan.end = index if step == 0 else -1
+        return scan.end
 
     def _step(self, text: str, index: int) -> int:
         """Characters that one value unit at ``index`` holds; 0 stops, -1 fails."""

@@ -75,6 +75,7 @@ A preflight records a source revision and proposed work; it does not establish d
 Current explanations and successor ADRs determine which design remains applicable.
 
 
+- [Issue #1846 Redaction Scan Design](issue-1846-redaction-scan-design.md)
 - [Issue #1707 Admitted Participant Smoke Providers](issue-1707-participant-smoke-provider-preflight.md)
 - [Issue #1705 TechVault Capture Context](issue-1705-techvault-capture-context-preflight.md)
 - [Issue #1705 TechVault Capture Context Design](issue-1705-techvault-capture-context-design.md)

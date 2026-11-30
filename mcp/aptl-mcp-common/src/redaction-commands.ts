@@ -44,7 +44,7 @@ import {
 import type { ArgvCredentialModes, ArgvValueTest } from './redaction-command-patterns.js';
 import { ImpacketTargetPattern } from './redaction-targets.js';
 
-// `&&` / `||` / `&` / `;` / `|` boundaries split a command line into
+// `&&` / `||` / `&` / `;` / `|` and newline boundaries split a command line into
 // independent shell segments (used for per-segment credential-tool
 // detection so `-p 22` in an unrelated nmap segment doesn't get masked
 // just because a hydra invocation appears after `&&`).
@@ -107,7 +107,8 @@ function splitTopLevelSegments(command: string): { start: number; end: number }[
       i++;
       continue;
     }
-    if (ch === '|' || ch === ';') {
+    // A newline ends a command, as `;` does, unless a quote or a backslash hides it.
+    if (ch === '|' || ch === ';' || ch === '\n') {
       segments.push({ start, end: i });
       start = i + 1;
       i++;
@@ -126,6 +127,55 @@ function splitTopLevelSegments(command: string): { start: number; end: number }[
   }
   segments.push({ start, end: command.length });
   return segments;
+}
+
+// The characters that quote removal can drop.
+const QUOTE_SYNTAX_PATTERN = /[\\'"]/g;
+const HAS_QUOTE_SYNTAX = /[\\'"]/;
+
+/**
+ * Return `text` without its shell quotes and escape backslashes. The quote
+ * model is the model of `splitTopLevelSegments`: a backslash escapes the
+ * next character, also inside quotes, and a quote toggles unless the other
+ * quote is open. The result serves only tool classification, because a
+ * shell runs `"nxc"` and `h"yd"ra` as the tools they name. The scan visits
+ * only quotes and backslashes. Mirrors `_shell_unquoted` in Python.
+ */
+function shellUnquoted(text: string): string {
+  const parts: string[] = [];
+  let inSingle = false;
+  let inDouble = false;
+  let cursor = 0;
+  let nextFree = 0;
+  for (const match of text.matchAll(QUOTE_SYNTAX_PATTERN)) {
+    const i = match.index;
+    if (i < nextFree) continue;
+    const ch = text[i];
+    const toggles = (ch === "'" && !inDouble) || (ch === '"' && !inSingle);
+    if (ch === '\\') {
+      nextFree = i + 2;
+    } else if (!toggles) {
+      continue;
+    } else if (ch === "'") {
+      inSingle = !inSingle;
+    } else {
+      inDouble = !inDouble;
+    }
+    parts.push(text.slice(cursor, i));
+    cursor = i + 1;
+  }
+  parts.push(text.slice(cursor));
+  return parts.join('');
+}
+
+/**
+ * Whether `hasTool` names a tool in `text` or in its text after quote
+ * removal, so a quoted program name selects its family too. Mirrors
+ * `_segment_hits` in Python.
+ */
+function namesTool(text: string, hasTool: (segment: string) => boolean): boolean {
+  if (hasTool(text)) return true;
+  return HAS_QUOTE_SYNTAX.test(text) && hasTool(shellUnquoted(text));
 }
 
 function segmentHasCredentialTool(segment: string): boolean {
@@ -168,13 +218,13 @@ function segmentHasAnyCredentialTool(segment: string): boolean {
 export function unquoteOptionsInCredentialSegments(command: string, context = ''): string {
   if (!command.includes("'") && !command.includes('"')) return command;
   const segments = splitTopLevelSegments(command);
-  const contextHit = context !== '' && segmentHasAnyCredentialTool(context);
+  const contextHit = context !== '' && namesTool(context, segmentHasAnyCredentialTool);
   const parts: string[] = [];
   let lastEnd = 0;
   for (const { start, end } of segments) {
     if (start > lastEnd) parts.push(command.slice(lastEnd, start));
     let seg = command.slice(start, end);
-    if (contextHit || segmentHasAnyCredentialTool(seg)) {
+    if (contextHit || namesTool(seg, segmentHasAnyCredentialTool)) {
       seg = seg.replace(QUOTED_OPTION_TOKEN_RE, '$2');
     }
     parts.push(seg);
@@ -219,8 +269,8 @@ function buildSegmentPredicate(
   context: string,
 ): (offset: number) => boolean {
   const segments = splitTopLevelSegments(command);
-  const contextHit = context !== '' && hasTool(context);
-  const flags = segments.map((s) => contextHit || hasTool(command.slice(s.start, s.end)));
+  const contextHit = context !== '' && namesTool(context, hasTool);
+  const flags = segments.map((s) => contextHit || namesTool(command.slice(s.start, s.end), hasTool));
   return (offset: number): boolean => {
     // Binary search: the segments are ordered and do not overlap.
     let lo = 0;
@@ -484,11 +534,11 @@ export function redactImpacketPositionalAuth(command: string, context = ''): str
 export function argvCredentialModes(leading: string): ArgvCredentialModes {
   if (!leading) return { cred: false, hash: false, hashes: false, ldap: false, basic: false };
   return {
-    cred: segmentHasCredentialTool(leading),
-    hash: segmentHasHashTool(leading),
-    hashes: segmentHasHashesFlagTool(leading),
-    ldap: segmentHasLdapTool(leading),
-    basic: segmentHasBasicAuthShortTool(leading),
+    cred: namesTool(leading, segmentHasCredentialTool),
+    hash: namesTool(leading, segmentHasHashTool),
+    hashes: namesTool(leading, segmentHasHashesFlagTool),
+    ldap: namesTool(leading, segmentHasLdapTool),
+    basic: namesTool(leading, segmentHasBasicAuthShortTool),
   };
 }
 

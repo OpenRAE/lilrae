@@ -33,12 +33,12 @@ export {
 // fail-open crash. Both bounds fail CLOSED (over-redact, never leak), matching
 // the ADR-012 guardrail. Mirror any change in `redaction.py`.
 //
-// MAX_SCAN_LEN bounds the polynomial-backtracking command-flag passes (the
-// `--<word>*<sensitive>` flag matcher and the per-segment shell scanners).
-// A longer string is scanned in windows of at most this many code points
-// (see `commandScanWindows`), so the work stays linear in the length and
-// every part of the string is scanned. Python counts the same unit.
-const MAX_SCAN_LEN = 64 * 1024;
+// The command passes scan the whole string. Each pass costs at most
+// O(n log n) for n characters: the long-flag matcher starts only where a run
+// of word characters starts (#1741), the impacket target scanner reuses its
+// last value scan and each host result, and a binary search finds the segment
+// of each match. A scan window would split a flag from its value and a segment
+// from its program name (#1846), so there is none.
 // MAX_DEPTH bounds recursion through nested objects/arrays/JSON-in-strings so
 // a deeply nested artifact collapses to a bounded marker instead of
 // overflowing the call stack. Matches the Python bound.
@@ -285,38 +285,12 @@ function tryRedactJsonString(value: string, depth: number): string | null {
 }
 
 /**
- * Split `text` into windows for the command-flag passes. A window holds at
- * most MAX_SCAN_LEN code points. A window that does not reach the end of
- * `text` ends after its last newline; with no newline, after its last
- * space; with neither, at the length limit. Mirrors `redaction.py`.
- */
-export function commandScanWindows(text: string): string[] {
-  if (text.length <= MAX_SCAN_LEN) return text === '' ? [] : [text];
-  const codePoints = Array.from(text);
-  const windows: string[] = [];
-  let start = 0;
-  while (start < codePoints.length) {
-    let end = Math.min(start + MAX_SCAN_LEN, codePoints.length);
-    if (end < codePoints.length) {
-      let cut = codePoints.lastIndexOf('\n', end - 1);
-      if (cut < start) cut = codePoints.lastIndexOf(' ', end - 1);
-      if (cut >= start) end = cut + 1;
-    }
-    windows.push(codePoints.slice(start, end).join(''));
-    start = end;
-  }
-  return windows;
-}
-
-/**
- * Run the long-flag matcher and the tool-context-aware command passes on
- * each window of `commandScanWindows`, so the polynomial-backtracking passes
- * stay bounded (ARCH-386-01) and no part of the input skips them.
+ * Run the long-flag matcher and the tool-context-aware command passes on the
+ * whole string, so a flag and its value, and a segment and its program name,
+ * are always scanned together.
  */
 function redactCommandText(value: string, context: string): string {
-  return commandScanWindows(value)
-    .map((window) => redactCommandFlags(window.replaceAll(CLI_FLAG_PATTERN, `$1${REDACTED}`), context))
-    .join('');
+  return redactCommandFlags(value.replaceAll(CLI_FLAG_PATTERN, `$1${REDACTED}`), context);
 }
 
 function redactString(value: string, depth: number, context = ''): string {

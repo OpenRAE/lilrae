@@ -32,6 +32,7 @@ from ._redaction_patterns import (
 )
 
 from ._redaction_grants import erase_granted_secrets
+from ._redaction_segments import _segment_hits
 
 from ._redaction_shell import (
     _basic_auth_value_is_credential,
@@ -46,14 +47,12 @@ from ._redaction_shell import (
 # fail-open crash. Both bounds fail CLOSED (over-redact, never leak), matching
 # the ADR-012 guardrail. Mirror any change in ``redaction.ts``.
 #
-# ``_MAX_SCAN_LEN`` bounds the polynomial-backtracking command-flag passes:
-# the ``--<word>*<sensitive>`` flag matcher and the per-segment shell scanners
-# backtrack ~O(n^2) on long flag-like tokens. A longer string is scanned in
-# windows of at most this many characters (see ``_command_scan_windows``), so
-# the work stays linear in the length and every part of the string is scanned.
-# 64 KiB is far above any real command line while keeping the worst case
-# trivial.
-_MAX_SCAN_LEN = 64 * 1024
+# The command passes scan the whole string. Each pass costs at most
+# O(n log n) for n characters: the long-flag matcher starts only where a run
+# of word characters starts (#1741), the impacket target scanner reuses its
+# last value scan and each host result, and a binary search finds the segment
+# of each match. A scan window would split a flag from its value and a segment
+# from its program name (#1846), so there is none.
 # ``_MAX_DEPTH`` bounds recursion through nested dicts / lists / JSON-in-strings
 # so a deeply nested artifact collapses to a bounded marker instead of raising
 # ``RecursionError`` (a fail-OPEN crash at the serialization boundary). Kept
@@ -241,43 +240,15 @@ def _safe_model_count(name: str, value: object) -> bool:
     )
 
 
-def _command_scan_windows(text: str) -> list[tuple[int, int]]:
-    """Split ``text`` into ``(start, end)`` windows for the command-flag passes.
-
-    A window holds at most ``_MAX_SCAN_LEN`` characters. A window that does
-    not reach the end of ``text`` ends after its last newline; with no newline,
-    after its last space; with neither, at the length limit. Thus most windows
-    hold whole lines. Mirror any change in ``redaction.ts``.
-    """
-    windows: list[tuple[int, int]] = []
-    start = 0
-    n = len(text)
-    while start < n:
-        end = min(start + _MAX_SCAN_LEN, n)
-        if end < n:
-            cut = text.rfind("\n", start, end)
-            if cut < 0:
-                cut = text.rfind(" ", start, end)
-            if cut >= 0:
-                end = cut + 1
-        windows.append((start, end))
-        start = end
-    return windows
-
-
 def _redact_command_text(value: str, context: str = "") -> str:
     """Run the long-flag matcher and the tool-context-aware command passes.
 
-    Each window of ``_command_scan_windows`` is scanned on its own, so the
-    polynomial-backtracking passes stay bounded on long input (ARCH-386-01)
-    and no part of the input skips them. ``context`` is the leading token of
-    the command that ``value`` is an argument of (see ``_redact_command_flags``).
+    The passes scan the whole string, so a flag and its value, and a segment
+    and its program name, are always scanned together. ``context`` is the
+    leading token of the command that ``value`` is an argument of (see
+    ``_redact_command_flags``).
     """
-    parts: list[str] = []
-    for start, end in _command_scan_windows(value):
-        window = _CLI_FLAG_RE.sub(rf"\1{REDACTED}", value[start:end])
-        parts.append(_redact_command_flags(window, context))
-    return "".join(parts)
+    return _redact_command_flags(_CLI_FLAG_RE.sub(rf"\1{REDACTED}", value), context)
 
 
 def _redact_string(value: str, depth: int = 0, context: str = "") -> str:
@@ -285,7 +256,7 @@ def _redact_string(value: str, depth: int = 0, context: str = "") -> str:
 
     A JSON-encoded payload is parsed and recursively redacted (carrying
     ``depth`` so the recursion stays bounded); otherwise the string is scanned
-    by the linear key/value/header passes plus the windowed command-flag
+    by the linear key/value/header passes plus the command-flag
     passes. ``context`` is the leading token of the argv list that holds the
     string, or empty.
     """
@@ -324,11 +295,11 @@ def _argv_credential_modes(leading: str) -> dict[str, bool]:
     """Classify an argv leading token by which credential-flag families
     apply. Empty / unknown returns all-False."""
     return {
-        "cred": any(t.search(leading) for t in _CREDENTIAL_TOOL_REGEXES),
-        "hash": bool(_HASH_TOOLS_RE.search(leading)),
-        "hashes": any(t.search(leading) for t in _HASHES_FLAG_TOOL_REGEXES),
-        "ldap": bool(_LDAP_TOOL_RE.search(leading)),
-        "basic": any(t.search(leading) for t in _BASIC_AUTH_SHORT_TOOLS_REGEXES),
+        "cred": _segment_hits(leading, _CREDENTIAL_TOOL_REGEXES),
+        "hash": _segment_hits(leading, _HASH_TOOLS_RE),
+        "hashes": _segment_hits(leading, _HASHES_FLAG_TOOL_REGEXES),
+        "ldap": _segment_hits(leading, _LDAP_TOOL_RE),
+        "basic": _segment_hits(leading, _BASIC_AUTH_SHORT_TOOLS_REGEXES),
     }
 
 

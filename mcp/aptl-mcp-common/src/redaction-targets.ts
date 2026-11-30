@@ -10,9 +10,21 @@
  *
  * The regex engine scanned the value again from each candidate start, which
  * is quadratic on text such as `u:x!u:x!...`. Each part of a target here has
- * one possible extent, so the scan keeps the end of each value it has found
- * and stays linear. Mirrors `_redaction_targets.py`.
+ * one possible extent, so the scan reuses its last value scan and the host
+ * result of each `@`, and stays linear. Mirrors `_redaction_targets.py`.
  */
+
+/**
+ * The extent of the last value scan of one matcher pass. A value starts after
+ * a colon or an opening quote, never after a backslash. Thus a scan that
+ * covered a later value start landed on it, and the value from that start has
+ * the same end. One record keeps the memory constant on a long value.
+ */
+interface ValueScan {
+  start: number;
+  reach: number;
+  end: number;
+}
 
 /** The groups of one target, as a regex match gives them to a replacer. */
 export interface TargetMatch {
@@ -37,6 +49,13 @@ function isHost(ch: string): boolean {
 }
 
 /** The lookahead `(?=\s|$|[;|&])` after the host. */
+/** Return the end of the host after the `@` at `at`, or null when no host that ends a target follows. */
+function hostEndAt(text: string, at: number): number | null {
+  let end = at + 1;
+  while (end < text.length && isHost(text[end])) end += 1;
+  return end === at + 1 || !endsTarget(text, end) ? null : end;
+}
+
 function endsTarget(text: string, index: number): boolean {
   return index === text.length || SPACE.test(text[index]) || ';|&'.includes(text[index]);
 }
@@ -59,7 +78,8 @@ export class ImpacketTargetPattern {
 
   private matches(text: string): TargetMatch[] {
     const found: TargetMatch[] = [];
-    const ends = new Map<number, number>();
+    const scan: ValueScan = { start: -1, reach: -2, end: -1 };
+    const hosts = new Map<number, number | null>();
     let index = 0;
     while (index < text.length) {
       // The lookbehind rejects a start after a user character, so only the
@@ -71,7 +91,7 @@ export class ImpacketTargetPattern {
       }
       let userEnd = index;
       while (userEnd < text.length && isUser(text[userEnd])) userEnd += 1;
-      const target = this.matchAt(text, index, userEnd, ends);
+      const target = this.matchAt(text, index, userEnd, scan, hosts);
       if (target === null) {
         index = userEnd;
       } else {
@@ -82,27 +102,38 @@ export class ImpacketTargetPattern {
     return found;
   }
 
-  private matchAt(text: string, start: number, userEnd: number, ends: Map<number, number>): TargetMatch | null {
+  /**
+   * Return the target that starts at `start`, if one does. `hosts` keeps the
+   * host result of each `@`, also a rejection, so that many candidates that
+   * reach the same `@` scan its host once.
+   */
+  private matchAt(
+    text: string,
+    start: number,
+    userEnd: number,
+    scan: ValueScan,
+    hosts: Map<number, number | null>,
+  ): TargetMatch | null {
     if (text[userEnd] !== ':') return null;
     let valueStart: number;
     let valueEnd: number;
     let at: number;
     if (this.quote === '') {
       valueStart = userEnd + 1;
-      valueEnd = this.valueEnd(text, valueStart, ends);
+      valueEnd = this.valueEnd(text, valueStart, scan);
       if (valueEnd === valueStart) return null;
       at = valueEnd;
     } else {
       valueStart = userEnd + 2;
       if (text[userEnd + 1] !== this.quote) return null;
-      valueEnd = this.valueEnd(text, valueStart, ends);
+      valueEnd = this.valueEnd(text, valueStart, scan);
       if (valueEnd < 0) return null;
       at = valueEnd + 1;
     }
     if (text[at] !== '@') return null;
-    let hostEnd = at + 1;
-    while (hostEnd < text.length && isHost(text[hostEnd])) hostEnd += 1;
-    if (hostEnd === at + 1 || !endsTarget(text, hostEnd)) return null;
+    if (!hosts.has(at)) hosts.set(at, hostEndAt(text, at));
+    const hostEnd = hosts.get(at);
+    if (hostEnd === null || hostEnd === undefined) return null;
     return {
       match: text.slice(start, hostEnd),
       user: text.slice(start, userEnd),
@@ -115,27 +146,23 @@ export class ImpacketTargetPattern {
   /**
    * Return where the value that starts at `start` stops. A quoted value stops
    * at its closing quote, or at -1 when it has none. A bare value stops before
-   * `@`, white space, or a backslash with no escaped character. `ends` keeps
-   * each result, so a later candidate does not scan the same characters again.
+   * `@`, white space, or a backslash with no escaped character. A start that
+   * the last scan covered reuses its end, so a later candidate does not scan
+   * the same characters again.
    */
-  private valueEnd(text: string, start: number, ends: Map<number, number>): number {
-    const path: number[] = [];
+  private valueEnd(text: string, start: number, scan: ValueScan): number {
+    if (scan.start <= start && start <= scan.reach) return scan.end;
     let index = start;
-    while (!ends.has(index)) {
-      const step = this.step(text, index);
-      if (step <= 0) {
-        ends.set(index, step === 0 ? index : -1);
-        break;
-      }
-      path.push(index);
+    let step = this.step(text, index);
+    while (step > 0) {
       index += step;
+      step = this.step(text, index);
     }
-    const end = ends.get(index) as number;
-    for (const visited of path) ends.set(visited, end);
-    return end;
+    scan.start = start;
+    scan.reach = index;
+    scan.end = step === 0 ? index : -1;
+    return scan.end;
   }
-
-  /** Code units that one value unit at `index` holds; 0 stops, -1 fails. */
   private step(text: string, index: number): number {
     if (index >= text.length) return this.quote === '' ? 0 : -1;
     const ch = text[index];

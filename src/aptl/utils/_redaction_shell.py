@@ -64,7 +64,7 @@ from ._redaction_patterns import (
 # is a port to nmap but a password to hydra; `-H` is an HTTP header to
 # curl but an NTLM hash to crackmapexec; `-w` is a wordlist to hydra but
 # an LDAP bind password to ldapsearch. So these are scoped per shell
-# segment: split the command on top-level `&&`/`||`/`;`/`|`/`&`, then
+# segment: split the command on top-level `&&`/`||`/`;`/`|`/`&` and newlines, then
 # redact a flag's value only when the segment containing it names a tool
 # for which the flag carries a secret.
 # --------------------------------------------------------------------------

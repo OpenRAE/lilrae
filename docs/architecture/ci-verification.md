@@ -93,11 +93,26 @@ redaction -------------------> credential patterns
 ```
 
 Pattern modules never import the recursive redactor or command helpers.
-The recursive entry points retain depth and scan limits, JSON handling,
+The recursive entry points retain the depth limit, JSON handling,
 key classification, and the experiment opt-out boundary.
 Moving code between these modules must preserve pattern order and output.
-The shared golden corpus checks Python and TypeScript parity; focused
-redaction, fuzz, and consumer tests check credential masking and bounded work.
+
+The command passes scan the whole string once, in both languages.
+Each pass costs at most O(n log n) for n characters, so no scan window is necessary (#1846).
+A newline ends a command segment unless a quote or a backslash hides it.
+Token boundaries come from source delimiters and the true start or end of the source.
+Quoted program names affect tool classification while their source text stays intact.
+The command pass must emit unchanged source text once and replace each matched credential once.
+
+Target matching must reuse both accepted and rejected host checks within one scan.
+Its value-scan memory must stay constant on a long value.
+
+Python capture redaction removes the supplied grants from decoded text before ordinary pattern matching.
+It uses the same UTF-8 decoding with replacement for byte values as ordinary redaction.
+
+The shared golden corpus checks Python and TypeScript parity.
+Parity failures report the case name without printing fixture values or output diffs.
+Focused redaction, fuzz, and consumer tests check credential masking and bounded work.
 CI rebuilds and tests every MCP consumer of the common module.
 
 ```text
