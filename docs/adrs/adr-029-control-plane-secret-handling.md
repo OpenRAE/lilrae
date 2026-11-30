@@ -101,8 +101,9 @@ artifact. Extend the canonical helper first when it cannot express a required cl
   data may be shown, persisted, traced, or exported.
 - **Serialization redaction:** Python artifacts use
   `src/aptl/utils/redaction.py`; MCP/TypeScript artifacts use
-  `mcp/aptl-mcp-common/src/redaction.ts`. The helpers must stay shape-aligned,
-  especially for command-line credential forms.
+  `mcp/aptl-mcp-common/src/redaction.ts`. The helpers must stay shape-aligned.
+  Both read the command-line flag rules from
+  `src/aptl/utils/redaction_rules.json`.
 - **RAES evidence capture:** the strongest protection excludes operator keys from Compose mounts. A key that never reaches the target cannot enter its capture. SEC #417 applies this directly: the targets mount only
   public keys plus a dedicated scenario pivot key, and the operator control-plane
   key is never bind-mounted into a scenario container. Inventory capture must classify sensitive paths before writing bytes to `evidence/`. Blanket PEM removal must not erase intentional fixtures. A hook exception does not waive classification.
@@ -129,15 +130,39 @@ artifact. Extend the canonical helper first when it cannot express a required cl
 
 The extensibility seam is the shared redaction helper plus a single artifact
 classification table. New artifact kinds should add one row to the boundary
-audit and route through the existing language boundary. New command-line
-credential forms should extend both redaction helpers and their mirror tests,
-not one caller or one language only.
+audit and route through the existing language boundary. Extend the shared
+policy for new command-line credential forms. Cover them in both language test
+suites.
 
 Different treatment of target fixtures and operator secrets should use explicit artifact metadata or a small classification input at the shared redaction boundary. Do not infer safety from the
 source container name alone.
 
 Compose mounts are the first inventory boundary. An operator key should not enter a scenario container and therefore cannot enter its capture. SEC #417 split the operator
 control-plane key from the kali pivot key for exactly this reason. The fallback is shared sensitive-path classification by asset ID and path. It can cover another operator key without changing every capture script. Asset-specific fixture exceptions preserve planted keys, host keys, and flags.
+
+### Command-line flag rules for issue #1512
+
+Both redactors read one ordered rule file,
+`src/aptl/utils/redaction_rules.json`. Each rule gives the flag spellings,
+the tool scope, the attached spellings, and a closed keep condition. Each
+engine builds its own patterns from the rule and keeps its earlier match order
+and output. The shell segment scanner, the argument-list adapters, and the
+positional target matcher keep their owners. The argument-list adapters use
+the same rule decisions as the shell passes.
+
+The Python package reads the file with `importlib.resources`. `npm run build`
+copies it into the `aptl-mcp-common` build output, which the installed and
+relocated MCP packages carry. Both loaders validate the file before use. If
+the file is missing or invalid, import stops with a fixed message. The parity
+corpus continues to supply independent expected values.
+
+TechVault also builds MCP servers from verified pack artifacts. Those
+artifacts keep their admitted source and identity. The offline npm dependency
+cache supplies dependencies only. Checkout parity does not prove parity for
+the separately delivered pack build.
+
+[Issue #1512 design](../architecture/issue-1512-redaction-rules-design.md)
+gives the rule fields, the failure behavior, and the data flow.
 
 ## Non-Goals
 

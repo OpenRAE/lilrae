@@ -9,36 +9,23 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Iterable, Iterator
-from typing import Any
-
-from ._redaction_patterns import (
-    REDACTED,
-    _AUTHORIZATION_RE,
-    _BARE_BEARER_RE,
-    _BASIC_AUTH_SHORT_TOOLS_REGEXES,
-    _CLI_FLAG_RE,
-    _CLI_FLAG_TOKEN_RE,
-    _COOKIE_HEADER_RE,
-    _CREDENTIAL_TOOL_REGEXES,
-    _HASH_TOOLS_RE,
-    _HASHES_FLAG_TOOL_REGEXES,
-    _LDAP_TOOL_RE,
-    _redact_pem_blocks,
-    _SENSITIVE_KV_RE,
-    _redact_key_value,
-    _URL_USERINFO_RE,
-    _redact_authorization,
-)
+from collections.abc import Iterable, Iterator
 
 from ._redaction_grants import erase_granted_secrets
-
-from ._redaction_shell import (
-    _basic_auth_value_is_credential,
-    _is_port_like,
-    _redact_command_flags,
-    _strip_quotes,
+from ._redaction_patterns import (
+    AUTHORIZATION_RE,
+    BARE_BEARER_RE,
+    CLI_FLAG_RE,
+    CLI_FLAG_TOKEN_RE,
+    COOKIE_HEADER_RE,
+    REDACTED,
+    SENSITIVE_KV_RE,
+    URL_USERINFO_RE,
+    redact_authorization,
+    redact_key_value,
+    redact_pem_blocks,
 )
+from ._redaction_shell import argv_flag_value_masked, argv_scope, redact_command_flags
 
 # Defense-in-depth bounds for the redactor itself (issue #386, ARCH-386-01).
 # These cap worst-case work at the secret boundary so a hostile or
@@ -271,12 +258,12 @@ def _redact_command_text(value: str, context: str = "") -> str:
     Each window of ``_command_scan_windows`` is scanned on its own, so the
     polynomial-backtracking passes stay bounded on long input (ARCH-386-01)
     and no part of the input skips them. ``context`` is the leading token of
-    the command that ``value`` is an argument of (see ``_redact_command_flags``).
+    the command that ``value`` is an argument of (see ``redact_command_flags``).
     """
     parts: list[str] = []
     for start, end in _command_scan_windows(value):
-        window = _CLI_FLAG_RE.sub(rf"\1{REDACTED}", value[start:end])
-        parts.append(_redact_command_flags(window, context))
+        window = CLI_FLAG_RE.sub(rf"\1{REDACTED}", value[start:end])
+        parts.append(redact_command_flags(window, context))
     return "".join(parts)
 
 
@@ -303,91 +290,23 @@ def _redact_string(value: str, depth: int = 0, context: str = "") -> str:
     # Linear, single-quantifier passes — ReDoS-safe at any input length.
     # PEM blocks first so the markers stay verbatim (the inner key bytes
     # contain `=`/`/` characters that other patterns would otherwise see
-    # as `key=value`). The quote-strip pre-pass that USED to live here
-    # was a global rewrite and corrupted non-option text like
-    # ``echo '-p' hunter2``; it now lives inside ``_redact_command_flags``
-    # behind a segment-scoped tool gate.
-    out = _redact_pem_blocks(value)
-    out = _AUTHORIZATION_RE.sub(_redact_authorization, out)
+    # as `key=value`). The option unquote runs in ``redact_command_flags``
+    # behind a segment-scoped tool gate, so text like ``echo '-p' hunter2``
+    # stays verbatim.
+    out = redact_pem_blocks(value)
+    out = AUTHORIZATION_RE.sub(redact_authorization, out)
     # Cookie before SENSITIVE_KV so the full header body is masked in one
     # pass (otherwise SENSITIVE_KV stops at `;` and leaves later segments).
-    out = _COOKIE_HEADER_RE.sub(rf"\1{REDACTED}\3", out)
-    out = _SENSITIVE_KV_RE.sub(_redact_key_value, out)
-    out = _BARE_BEARER_RE.sub(rf"\1{REDACTED}", out)
-    out = _URL_USERINFO_RE.sub(rf"\1{REDACTED}\2", out)
+    out = COOKIE_HEADER_RE.sub(rf"\1{REDACTED}\3", out)
+    out = SENSITIVE_KV_RE.sub(redact_key_value, out)
+    out = BARE_BEARER_RE.sub(rf"\1{REDACTED}", out)
+    out = URL_USERINFO_RE.sub(rf"\1{REDACTED}\2", out)
     # The polynomial-backtracking passes run last so the simpler kv/flag
     # patterns have first claim on overlapping shapes.
     return _redact_command_text(out, context)
 
 
-def _argv_credential_modes(leading: str) -> dict[str, bool]:
-    """Classify an argv leading token by which credential-flag families
-    apply. Empty / unknown returns all-False."""
-    return {
-        "cred": any(t.search(leading) for t in _CREDENTIAL_TOOL_REGEXES),
-        "hash": bool(_HASH_TOOLS_RE.search(leading)),
-        "hashes": any(t.search(leading) for t in _HASHES_FLAG_TOOL_REGEXES),
-        "ldap": bool(_LDAP_TOOL_RE.search(leading)),
-        "basic": any(t.search(leading) for t in _BASIC_AUTH_SHORT_TOOLS_REGEXES),
-    }
-
-
-def _always(_value: str, _modes: dict[str, bool]) -> bool:
-    """Mask every value of the flag."""
-    return True
-
-
-def _not_a_port_outside_credential_tool(value: str, modes: dict[str, bool]) -> bool:
-    """Mask a ``-p`` value unless it is a port spec of a non-credential tool."""
-    return modes["cred"] or not _is_port_like(_strip_quotes(value))
-
-
-def _credential_pair(value: str, _modes: dict[str, bool]) -> bool:
-    """Mask only a credential pair: bare usernames and URLs stay visible."""
-    return _basic_auth_value_is_credential(value)
-
-
-# Flag element → the mode that scopes it (``None``: every argv) → the test
-# that the following value element must pass to be masked. Each entry
-# gives an argv ``[flag, value]`` pair the result that the string-mode
-# redactor gives ``flag value`` in a segment of the leading tool. Keeping
-# this as data keeps ``iter_redact_list`` under the
-# cognitive-complexity ceiling.
-_ARGV_SHORT_FLAG_RULES: tuple[
-    tuple[frozenset[str], str | None, Callable[[str, dict[str, bool]], bool]], ...
-] = (
-    (frozenset({"-p"}), None, _not_a_port_outside_credential_tool),
-    (frozenset({"-H"}), "hash", _always),
-    (frozenset({"-hashes", "--hashes"}), "hashes", _always),
-    (frozenset({"-w"}), "ldap", _always),
-    (frozenset({"-u", "-U"}), "basic", _credential_pair),
-    (frozenset({"--user"}), None, _credential_pair),
-)
-
-
-def _is_argv_short_flag_target(flag: str, value: str, modes: dict[str, bool]) -> bool:
-    """Decide whether ``value`` (the element following ``flag``) should be
-    redacted as a flag credential value, per ``modes``."""
-    for flags, mode, should_mask in _ARGV_SHORT_FLAG_RULES:
-        if flag not in flags or (mode is not None and not modes[mode]):
-            continue
-        return should_mask(value, modes)
-    return False
-
-
-def _argv_leading_modes(items_list: list[Any]) -> dict[str, bool]:
-    """Credential-flag modes implied by the argv's leading token.
-
-    When the first element names a credential-family tool, the short-flag
-    redactors apply to the array's values; otherwise all modes are off.
-    """
-    leading = items_list[0] if items_list and isinstance(items_list[0], str) else ""
-    if not leading:
-        return {"cred": False, "hash": False, "hashes": False, "ldap": False, "basic": False}
-    return _argv_credential_modes(leading)
-
-
-def iter_redact_list(items: Iterable[Any], depth: int = 0) -> Iterator[Any]:
+def iter_redact_list(items: Iterable[object], depth: int = 0) -> Iterator[object]:
     """Redact list elements one at a time, with argv-aware flag handling.
 
     Each decision needs at most the previous element, so a caller can stream
@@ -395,21 +314,20 @@ def iter_redact_list(items: Iterable[Any], depth: int = 0) -> Iterator[Any]:
     is the redaction of the list ``x``.
     """
     # Argv-shape detection: a structured ``args = ["hydra", "-p", "hunter2"]``
-    # payload must get the result of the scalar command string (ADR-029 /
-    # codex review cycle 3, finding 2). Flag and value pairs use the rule
-    # table; each later string element is scanned in the shell context of
-    # the leading token, which catches attached forms, ``=`` forms, and
-    # impacket targets.
-    modes: dict[str, bool] = {}
+    # payload must get the result of the scalar command string (ADR-029).
+    # Flag and value pairs use the shared flag rules; each later string
+    # element is scanned in the shell context of the leading token, which
+    # catches attached forms, ``=`` forms, and impacket targets.
+    scope: frozenset[str] = frozenset()
     context = ""
     previous: object = None
     pending_flag = False
     for idx, item in enumerate(items):
         if idx == 0:
-            modes = _argv_leading_modes([item])
+            scope = argv_scope(item)
             context = item if isinstance(item, str) else ""
         masked = isinstance(item, str) and (
-            pending_flag or _short_flag_value(previous, item, idx, modes)
+            pending_flag or _short_flag_value(previous, item, idx, scope)
         )
         previous = item
         # Pair-form CLI args: ["--password", "hunter2"]. A sensitive long
@@ -419,19 +337,19 @@ def iter_redact_list(items: Iterable[Any], depth: int = 0) -> Iterator[Any]:
 
 
 def _short_flag_value(
-    previous: object, item: str, idx: int, modes: dict[str, bool]
+    previous: object, item: str, idx: int, scope: frozenset[str]
 ) -> bool:
-    """Return whether ``item`` is the credential value of a short flag."""
+    """Return whether ``item`` is the credential value of a rule flag."""
     return (
         idx > 0
         and isinstance(previous, str)
-        and _is_argv_short_flag_target(previous, item, modes)
+        and argv_flag_value_masked(previous, item, scope)
     )
 
 
 def _is_sensitive_long_flag(item: object) -> bool:
     """Return whether ``item`` is a sensitive long flag such as ``--password``."""
-    return isinstance(item, str) and bool(_CLI_FLAG_TOKEN_RE.match(item))
+    return isinstance(item, str) and bool(CLI_FLAG_TOKEN_RE.match(item))
 
 
 def _redact_list_item(item: object, idx: int, depth: int, context: str) -> object:
@@ -441,7 +359,7 @@ def _redact_list_item(item: object, idx: int, depth: int, context: str) -> objec
     return _redact(item, depth + 1)
 
 
-def _redact_list(items: list[Any] | tuple[Any, ...], depth: int = 0) -> list[Any]:
+def _redact_list(items: list[object] | tuple[object, ...], depth: int = 0) -> list[object]:
     """Redact each element of a list/tuple, with argv-aware short-flag handling."""
     return list(iter_redact_list(items, depth))
 
@@ -462,7 +380,7 @@ def redact_mapping_item(key: object, value: object, depth: int = 0) -> object:
     return _redact(value, depth + 1)
 
 
-def redact(value: Any) -> Any:
+def redact(value: object) -> object:
     """Return a JSON-serialization-safe copy of ``value``.
 
     Recurses through dicts, lists, and tuples (tuples normalize to lists

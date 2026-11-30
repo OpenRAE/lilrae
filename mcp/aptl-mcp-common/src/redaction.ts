@@ -12,11 +12,7 @@
  */
 
 import { REDACTED } from './redaction-command-patterns.js';
-import {
-  redactCommandFlags,
-  argvCredentialModes,
-  argvShortFlagSkipIndices,
-} from './redaction-commands.js';
+import { redactCommandFlags, argvScope, argvFlagValueIndices } from './redaction-commands.js';
 export { REDACTED } from './redaction-command-patterns.js';
 export {
   unquoteOptionsInCredentialSegments,
@@ -251,11 +247,9 @@ function redactAuthorizationHeader(
 // is `[pattern, replacement]` where replacement is either a string or
 // a replace callback.
 type ReplaceEntry = [RegExp, string | ((...args: unknown[]) => string)];
-// The quote-strip pre-pass that USED to live here was a global rewrite
-// and corrupted non-option text (e.g. `echo '-p' hunter2` → `echo -p
-// hunter2`, which then triggered `redactShortPasswordFlag`); it now
-// lives inside `redactString` behind a segment-scoped tool gate. See
-// `unquoteOptionsInCredentialSegments`.
+// The option unquote runs in `redactCommandFlags` behind a segment-scoped
+// tool gate (see `unquoteOptionsInCredentialSegments`), so text like
+// `echo '-p' hunter2` stays verbatim.
 // Linear, single-quantifier passes — ReDoS-safe at any input length and so
 // run unconditionally. The polynomial-backtracking passes (CLI_FLAG_PATTERN
 // and the per-segment command-flag chain) are length-gated in `redactString`.
@@ -337,15 +331,13 @@ function redactString(value: string, depth: number, context = ''): string {
 
 function redactArray(items: unknown[], depth: number): unknown[] {
   // Argv-shape detection: a structured `args = ["hydra", "-p", "hunter2"]`
-  // payload must get the result of the scalar command string (ADR-029 /
-  // codex review cycle 3, finding 2). Flag and value pairs use the rule
-  // table; each later string element is scanned in the shell context of
-  // the leading token, which catches attached forms, `=` forms, and
-  // impacket targets.
+  // payload must get the result of the scalar command string (ADR-029).
+  // The shared flag rules decide flag and value pairs. Each later string
+  // element is scanned in the shell context of the leading token, which
+  // catches attached forms, `=` forms, and impacket targets.
   const first = items[0];
   const leading = typeof first === 'string' ? first : '';
-  const modes = argvCredentialModes(leading);
-  const shortFlagSkip = argvShortFlagSkipIndices(items, modes);
+  const shortFlagSkip = argvFlagValueIndices(items, argvScope(leading));
   const out: unknown[] = [];
   let skipNext = false;
   for (let i = 0; i < items.length; i++) {

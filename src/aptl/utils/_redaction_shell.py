@@ -1,356 +1,179 @@
-"""Shell-segment-aware credential redaction; no recursive serialization.
+"""Apply the shared command-line flag rules to shell text and argv lists.
 
-Keep replacement order and tool gates in parity with TypeScript.
+The same flag means different things to different tools: ``-p`` is a port to
+nmap but a password to hydra; ``-H`` is an HTTP header to curl but an NTLM
+hash to crackmapexec; ``-w`` is a wordlist to hydra but an LDAP bind password
+to ldapsearch. So each rule is scoped per shell segment: the command splits on
+top-level ``&&``/``||``/``;``/``|``/``&``, and a flag value is masked only by
+the rule decision for the segment that holds it. ``redaction_rules.json``
+holds the rules. Keep this engine in parity with ``redaction-commands.ts``.
 """
 
 from __future__ import annotations
 
-import re
-
-from ._redaction_segments import (
-    InSegPredicate,
-    SubReplacer,
-    _segment_aware_sub_chain,
-    _unquote_options_in_credential_segments,
-)
+import operator
+from collections.abc import Callable
+from functools import partial
 
 from ._redaction_patterns import (
+    IMPACKET_POSITIONAL_BARE,
+    IMPACKET_POSITIONAL_DQUOTE,
+    IMPACKET_POSITIONAL_SQUOTE,
+    PORT_LIKE_RE,
     REDACTED,
-    _BASIC_AUTH_SHORT_TOOLS_REGEXES,
-    _BASIC_AUTH_USER_ATTACHED_DQUOTE,
-    _BASIC_AUTH_USER_ATTACHED_SQUOTE,
-    _BASIC_AUTH_USER_ATTACHED_UNQUOTED,
-    _BASIC_AUTH_USER_DQUOTE,
-    _BASIC_AUTH_USER_SQUOTE,
-    _BASIC_AUTH_USER_UNQUOTED,
-    _CREDENTIAL_TOOL_REGEXES,
-    _HASHES_FLAG_TOOL_REGEXES,
-    _HASH_TOOLS_RE,
-    _IMPACKET_POSITIONAL_BARE,
-    _IMPACKET_POSITIONAL_DQUOTE,
-    _IMPACKET_POSITIONAL_SQUOTE,
-    _IMPACKET_TOOL_REGEXES,
-    _LDAP_TOOL_RE,
-    _LDAP_W_ATTACHED_DQUOTE,
-    _LDAP_W_ATTACHED_SQUOTE,
-    _LDAP_W_ATTACHED_UNQUOTED,
-    _LDAP_W_DQUOTE,
-    _LDAP_W_SQUOTE,
-    _LDAP_W_UNQUOTED,
-    _NTLM_HASHES_DQUOTE,
-    _NTLM_HASHES_SQUOTE,
-    _NTLM_HASHES_UNQUOTED,
-    _NTLM_HASH_ATTACHED_DQUOTE,
-    _NTLM_HASH_ATTACHED_SQUOTE,
-    _NTLM_HASH_ATTACHED_UNQUOTED,
-    _NTLM_HASH_DQUOTE,
-    _NTLM_HASH_SQUOTE,
-    _NTLM_HASH_UNQUOTED,
-    _PORT_LIKE_RE,
-    _SHORT_P_ATTACHED_DQUOTE,
-    _SHORT_P_ATTACHED_SQUOTE,
-    _SHORT_P_ATTACHED_UNQUOTED,
-    _SHORT_P_DQUOTE,
-    _SHORT_P_SQUOTE,
-    _SHORT_P_UNQUOTED,
-    _URL_PREFIX_RE,
+    URL_PREFIX_RE,
+)
+from ._redaction_rules import RULES, FlagRule, KeepCondition
+from ._redaction_segments import (
+    InSegPredicate,
+    MatchLike,
+    segment_aware_sub_chain,
+    segment_hits,
+    unquote_options_in_credential_segments,
 )
 
-# --------------------------------------------------------------------------
-# Command-line credential forms (mirrors redaction.ts).
-#
-# Some credential shapes can't be matched by a key/value pattern alone
-# because the same flag means different things to different tools — `-p`
-# is a port to nmap but a password to hydra; `-H` is an HTTP header to
-# curl but an NTLM hash to crackmapexec; `-w` is a wordlist to hydra but
-# an LDAP bind password to ldapsearch. So these are scoped per shell
-# segment: split the command on top-level `&&`/`||`/`;`/`|`/`&`, then
-# redact a flag's value only when the segment containing it names a tool
-# for which the flag carries a secret.
-# --------------------------------------------------------------------------
+type ScopeTest = Callable[[], bool]
 
 
-def _strip_quotes(value: str) -> str:
+def strip_quotes(value: str) -> str:
     """Remove a matching pair of surrounding shell quotes."""
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
         return value[1:-1]
     return value
 
 
-def _is_port_like(stripped: str) -> bool:
+def is_port_like(stripped: str) -> bool:
     """Comma- or hyphen-separated digit groups (each ≤ 5 digits) — a port spec."""
-    return bool(_PORT_LIKE_RE.fullmatch(stripped))
+    return bool(PORT_LIKE_RE.fullmatch(stripped))
 
 
-def _redact_short_password_flag(command: str, context: str = "") -> str:
-    """Mask short ``-p <value>`` credential flags.
-
-    Numeric values stay visible (so ``nmap -p 22``, ``nmap -p 22,80``,
-    ``nmap -p 1-1024`` survive) unless the segment names a credential tool
-    (``hydra``, ``sshpass``, ``medusa``, …), in which case the value is
-    masked even when numeric — numeric passwords are common. Handles
-    spaced (``-p value``), equals (``-p=value``), and attached
-    (``-p<value>``) shell forms.
-    """
-
-    def make_repl_spaced(in_cred: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for a spaced flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            lead, sep, value = m.group(1), m.group(2), m.group(3)
-            if not in_cred(m.start()) and _is_port_like(_strip_quotes(value)):
-                return f"{lead}-p{sep}{value}"
-            return f"{lead}-p{sep}{REDACTED}"
-
-        return repl
-
-    def make_repl_attached(in_cred: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for an attached flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            lead, value = m.group(1), m.group(2)
-            if not in_cred(m.start()) and _is_port_like(_strip_quotes(value)):
-                return f"{lead}-p{value}"
-            return f"{lead}-p {REDACTED}"
-
-        return repl
-
-    return _segment_aware_sub_chain(
-        command,
-        _CREDENTIAL_TOOL_REGEXES,
-        [
-            (_SHORT_P_DQUOTE, make_repl_spaced),
-            (_SHORT_P_SQUOTE, make_repl_spaced),
-            (_SHORT_P_UNQUOTED, make_repl_spaced),
-            (_SHORT_P_ATTACHED_DQUOTE, make_repl_attached),
-            (_SHORT_P_ATTACHED_SQUOTE, make_repl_attached),
-            (_SHORT_P_ATTACHED_UNQUOTED, make_repl_attached),
-        ],
-        context,
-    )
-
-
-def _redact_ntlm_hash_flag(command: str, context: str = "") -> str:
-    """Mask ``-H <hash>`` only inside a segment that names a hash-using tool
-    (crackmapexec / cme / nxc / impacket *.py / evil-winrm). ``curl -H
-    'X-Foo: bar'`` is left alone."""
-
-    def make_repl_spaced(in_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for a spaced flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            if not in_seg(m.start()):
-                return m.group(0)
-            return f"{m.group(1)}-H{m.group(2)}{REDACTED}"
-
-        return repl
-
-    def make_repl_attached(in_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for an attached flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            if not in_seg(m.start()):
-                return m.group(0)
-            return f"{m.group(1)}-H {REDACTED}"
-
-        return repl
-
-    out = _segment_aware_sub_chain(
-        command,
-        _HASH_TOOLS_RE,
-        [
-            (_NTLM_HASH_DQUOTE, make_repl_spaced),
-            (_NTLM_HASH_SQUOTE, make_repl_spaced),
-            (_NTLM_HASH_UNQUOTED, make_repl_spaced),
-            (_NTLM_HASH_ATTACHED_DQUOTE, make_repl_attached),
-            (_NTLM_HASH_ATTACHED_SQUOTE, make_repl_attached),
-            (_NTLM_HASH_ATTACHED_UNQUOTED, make_repl_attached),
-        ],
-        context,
-    )
-
-    # Impacket-style `-hashes :HASH` / `--hashes <LM>:<NT>` form.
-    # Scoped to segments that name a hash tool or an impacket tool so we
-    # don't over-redact unrelated `--hashes` flags. Preserves the
-    # flag literal (`m.group(2)` is `-hashes` or `--hashes`) and
-    # only masks the value (group 4).
-
-    def make_repl_hashes(in_seg: InSegPredicate) -> SubReplacer:
-        """Build a `re.sub` replacer that masks `-hashes <value>` /
-        `--hashes <value>` only when ``in_seg(match.start())`` is
-        true (the match falls inside a command segment that names
-        a hash tool or an impacket tool).
-        """
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the value; preserve the flag literal and leading separator."""
-            if not in_seg(m.start()):
-                return m.group(0)
-            return f"{m.group(1)}{m.group(2)}{m.group(3)}{REDACTED}"
-        return repl
-
-    out = _segment_aware_sub_chain(
-        out,
-        _HASHES_FLAG_TOOL_REGEXES,
-        [
-            (_NTLM_HASHES_DQUOTE, make_repl_hashes),
-            (_NTLM_HASHES_SQUOTE, make_repl_hashes),
-            (_NTLM_HASHES_UNQUOTED, make_repl_hashes),
-        ],
-        context,
-    )
-    return out
-
-
-def _redact_ldap_password_flag(command: str, context: str = "") -> str:
-    """Mask ``-w <password>`` (LDAP simple bind) only inside a segment that
-    names an ``ldap*`` tool. ``hydra -w wordlist.txt`` (wordlist, not a
-    password) is left alone."""
-
-    def make_repl_spaced(in_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for a spaced flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            if not in_seg(m.start()):
-                return m.group(0)
-            return f"{m.group(1)}-w{m.group(2)}{REDACTED}"
-
-        return repl
-
-    def make_repl_attached(in_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for an attached flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            if not in_seg(m.start()):
-                return m.group(0)
-            return f"{m.group(1)}-w {REDACTED}"
-
-        return repl
-
-    return _segment_aware_sub_chain(
-        command,
-        _LDAP_TOOL_RE,
-        [
-            (_LDAP_W_DQUOTE, make_repl_spaced),
-            (_LDAP_W_SQUOTE, make_repl_spaced),
-            (_LDAP_W_UNQUOTED, make_repl_spaced),
-            (_LDAP_W_ATTACHED_DQUOTE, make_repl_attached),
-            (_LDAP_W_ATTACHED_SQUOTE, make_repl_attached),
-            (_LDAP_W_ATTACHED_UNQUOTED, make_repl_attached),
-        ],
-        context,
-    )
-
-
-def _basic_auth_value_is_credential(value: str) -> bool:
-    """Recognize an auth pair while excluding URL targets."""
-    stripped = _strip_quotes(value)
+def is_credential_pair(value: str) -> bool:
+    """Recognize a Basic ``user:pass`` or Samba ``user%pass`` pair, not a URL."""
+    stripped = strip_quotes(value)
     # URLs such as a sqlmap target are not credential pairs.
-    if _URL_PREFIX_RE.match(stripped):
+    if URL_PREFIX_RE.match(stripped):
         return False
-    # Samba user%pass / Basic user:pass.
     return "%" in stripped or ":" in stripped
 
 
-def _redact_basic_auth_user(command: str, context: str = "") -> str:
-    """Mask ``--user``/``-u``/``-U`` when the value is a credential pair.
+def _keep_outside_scope(_value: str, scoped: ScopeTest) -> bool:
+    """Keep every value outside the rule scope."""
+    return not scoped()
 
-    The long ``--user`` form is content-based — overwhelmingly auth
-    bearing across tools, so a value with ``:`` or ``%`` (and not a
-    URL) is masked. The short ``-u``/``-U`` forms ALSO require the
-    segment to name a tool that actually uses those short flags for
-    auth (curl/wget/smbclient/nxc/crackmapexec/impacket family/…).
-    Without that gate, ``date -u +%Y:%m`` (where ``-u`` is the UTC
-    flag and ``+%Y:%m`` is just an unrelated value) would be misread
-    as Basic auth.
+
+def _keep_port_outside_scope(value: str, scoped: ScopeTest) -> bool:
+    """Keep a port spec outside the rule scope; numeric passwords are common."""
+    return not scoped() and is_port_like(strip_quotes(value))
+
+
+def _keep_non_pair_or_outside_scope(value: str, scoped: ScopeTest) -> bool:
+    """Keep a bare user name, and every value outside the rule scope."""
+    return not is_credential_pair(value) or not scoped()
+
+
+_KEEP: dict[KeepCondition, Callable[[str, ScopeTest], bool]] = {
+    KeepCondition.OUTSIDE_SCOPE: _keep_outside_scope,
+    KeepCondition.PORT_OUTSIDE_SCOPE: _keep_port_outside_scope,
+    KeepCondition.NON_PAIR_OR_OUTSIDE_SCOPE: _keep_non_pair_or_outside_scope,
+}
+
+
+def _in_rule_scope(rule: FlagRule, flag: str, in_scope: ScopeTest) -> bool:
+    """An unscoped flag is in scope everywhere; others need a scoped context."""
+    return flag in rule.unscoped_flags or in_scope()
+
+
+def flag_value_kept(rule: FlagRule, flag: str, value: str, in_scope: ScopeTest) -> bool:
+    """Return whether ``rule`` keeps the value of ``flag`` visible.
+
+    ``in_scope`` tells whether the context names a tool of the rule scope.
+    It runs only when the keep condition needs it.
     """
+    return _KEEP[rule.keep](value, partial(_in_rule_scope, rule, flag, in_scope))
 
-    def make_repl_spaced(in_short_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for a spaced flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            lead, flag, sep, value = m.group(1), m.group(2), m.group(3), m.group(4)
-            if not _basic_auth_value_is_credential(value):
-                return m.group(0)
-            if flag in ("-u", "-U") and not in_short_seg(m.start()):
-                return m.group(0)
-            return f"{lead}{flag}{sep}{REDACTED}"
 
-        return repl
+def _mask_flag_value(
+    rule: FlagRule, attached: bool, in_seg: InSegPredicate, match: MatchLike
+) -> str:
+    """Mask the value of a rule flag; keep the lead, the flag, and the separator."""
+    lead, flag = match.group(1), match.group(2)
+    value = match.group(3 if attached else 4)
+    if flag_value_kept(rule, flag, value, partial(in_seg, match.start())):
+        return match.group(0)
+    separator = " " if attached else match.group(3)
+    return f"{lead}{flag}{separator}{REDACTED}"
 
-    def make_repl_attached(in_short_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for an attached flag."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            lead, flag, value = m.group(1), m.group(2), m.group(3)
-            if not _basic_auth_value_is_credential(value):
-                return m.group(0)
-            # Attached forms only fire on the short flags (``-u``/``-U``)
-            # by construction, so the tool-segment gate always applies.
-            if not in_short_seg(m.start()):
-                return m.group(0)
-            return f"{lead}{flag} {REDACTED}"
 
-        return repl
+def apply_flag_rule(rule: FlagRule, command: str, context: str = "") -> str:
+    """Run the passes of one flag rule over ``command``."""
+    passes = [
+        (flag_pass.pattern, partial(_mask_flag_value, rule, flag_pass.attached))
+        for flag_pass in rule.passes
+    ]
+    return segment_aware_sub_chain(command, rule.scope, passes, context)
 
-    return _segment_aware_sub_chain(
-        command,
-        _BASIC_AUTH_SHORT_TOOLS_REGEXES,
-        [
-            (_BASIC_AUTH_USER_DQUOTE, make_repl_spaced),
-            (_BASIC_AUTH_USER_SQUOTE, make_repl_spaced),
-            (_BASIC_AUTH_USER_UNQUOTED, make_repl_spaced),
-            (_BASIC_AUTH_USER_ATTACHED_DQUOTE, make_repl_attached),
-            (_BASIC_AUTH_USER_ATTACHED_SQUOTE, make_repl_attached),
-            (_BASIC_AUTH_USER_ATTACHED_UNQUOTED, make_repl_attached),
-        ],
-        context,
+
+def _mask_positional_target(in_seg: InSegPredicate, match: MatchLike) -> str:
+    """Mask the password of a ``user:password@host`` target; keep user and host."""
+    if not in_seg(match.start()):
+        return match.group(0)
+    return f"{match.group(1)}:{REDACTED}@{match.group(3)}"
+
+
+_POSITIONAL_PASSES = tuple(
+    (pattern, _mask_positional_target)
+    for pattern in (
+        IMPACKET_POSITIONAL_DQUOTE,
+        IMPACKET_POSITIONAL_SQUOTE,
+        IMPACKET_POSITIONAL_BARE,
+    )
+)
+
+
+def redact_positional_targets(command: str, context: str = "") -> str:
+    """Mask positional target passwords in segments of the target tools.
+
+    ``psexec.py corp/alice:pw@dc`` keeps ``corp/alice`` and ``@dc`` for SIEM
+    correlation. A ``user:token@host`` outside those segments stays.
+    """
+    return segment_aware_sub_chain(
+        command, RULES.positional_target_scope, _POSITIONAL_PASSES, context
     )
 
 
-def _redact_impacket_positional_auth(command: str, context: str = "") -> str:
-    """Mask the password in an impacket positional ``user:password@host``
-    target (``psexec.py corp/alice:pw@dc``) — only inside a segment that
-    names an impacket-family tool, so a ``user:token@host`` elsewhere is
-    untouched. Preserves ``user`` and ``@host`` for SIEM correlation."""
+def redact_command_flags(value: str, context: str = "") -> str:
+    """Apply the scoped option unquote, each flag rule, then positional targets.
 
-    def make_repl(in_seg: InSegPredicate) -> SubReplacer:
-        """Build the segment-gated replacement for a positional credential."""
-        def repl(m: "re.Match[str]") -> str:
-            """Mask the matched credential while preserving non-credential text."""
-            if not in_seg(m.start()):
-                return m.group(0)
-            return f"{m.group(1)}:{REDACTED}@{m.group(3)}"
-
-        return repl
-
-    return _segment_aware_sub_chain(
-        command,
-        _IMPACKET_TOOL_REGEXES,
-        [
-            (_IMPACKET_POSITIONAL_DQUOTE, make_repl),
-            (_IMPACKET_POSITIONAL_SQUOTE, make_repl),
-            (_IMPACKET_POSITIONAL_BARE, make_repl),
-        ],
-        context,
-    )
-
-
-def _redact_command_flags(value: str, context: str = "") -> str:
-    """Apply the tool-context-aware command-line redactors in order.
-
-    Runs after the simple key/value patterns so the cheaper shapes have
-    first claim on overlapping inputs (matches ``redaction.ts``'s order).
-    The leading segment-scoped quote-strip unquotes ``'-X'``/``"-X"``
-    option tokens *only* within credential-bearing segments so
-    ``hydra '-p' hunter2`` still triggers the per-flag matcher while
-    ``echo '-p' hunter2`` is preserved verbatim. ``context`` is the
-    leading token of the command that ``value`` is an argument of, for
+    Runs after the simple key/value patterns so the cheaper shapes have first
+    claim on overlapping inputs (matches ``redaction.ts``'s order). The
+    unquote turns ``'-X'``/``"-X"`` option tokens into ``-X`` only within
+    credential tool segments, so ``hydra '-p' hunter2`` still triggers the
+    ``-p`` rule while ``echo '-p' hunter2`` stays verbatim. ``context`` is
+    the leading token of the command that ``value`` is an argument of, for
     example the tool of an argv list; it scopes every shell segment.
     """
-    out = _unquote_options_in_credential_segments(value, context)
-    out = _redact_short_password_flag(out, context)
-    out = _redact_ntlm_hash_flag(out, context)
-    out = _redact_ldap_password_flag(out, context)
-    out = _redact_basic_auth_user(out, context)
-    out = _redact_impacket_positional_auth(out, context)
-    return out
+    out = unquote_options_in_credential_segments(value, RULES.any_tool, context)
+    for rule in RULES.flag_rules:
+        out = apply_flag_rule(rule, out, context)
+    return redact_positional_targets(out, context)
+
+
+def argv_scope(leading: object) -> frozenset[str]:
+    """Return the names of the rules whose scope the argv leading token names."""
+    if not isinstance(leading, str) or not leading:
+        return frozenset()
+    return frozenset(
+        rule.name for rule in RULES.flag_rules if segment_hits(leading, rule.scope)
+    )
+
+
+def argv_flag_value_masked(flag: str, value: str, scope: frozenset[str]) -> bool:
+    """Return whether the argv element ``value`` after ``flag`` is masked.
+
+    An argv ``[flag, value]`` pair gets the result that ``flag value`` gets in
+    a shell segment of the leading tool.
+    """
+    rule = RULES.rule_by_flag.get(flag)
+    return rule is not None and not flag_value_kept(
+        rule, flag, value, partial(operator.contains, scope, rule.name)
+    )

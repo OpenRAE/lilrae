@@ -302,6 +302,7 @@ nav:
     - CI verification: architecture/ci-verification.md
     - Design-check tools: architecture/design-checks.md
     - "Issue #1510 Code Quality Architecture Design": architecture/issue-1510-code-quality-design.md
+    - "Issue #1512 Redaction Flag Rules Design": architecture/issue-1512-redaction-rules-design.md
     - "Issue #1372 Capture Spec Version Design": architecture/issue-1372-capture-spec-version-design.md
     - Pack Boundary: architecture/pack-boundary-design.md
     - "Owned Descendant Reporting Design": architecture/issue-1130-owned-descendant-reporting-design.md

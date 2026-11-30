@@ -559,7 +559,7 @@ describe('redactNtlmHashFlag — credential-tool -H redaction (pre-emptive cycle
     );
     expect(String(redact('smbclient -Ualice%hunter2 //host/share'))).not.toContain('hunter2');
     expect(String(redact('ldapsearch -x -D cn=admin,dc=lab -whunter2'))).not.toContain('hunter2');
-    // Attached short -p is already covered by SHORT_P_ATTACHED_PATTERN
+    // The attached pass of the -p rule covers this case
     // — re-asserting here so any future refactor keeps this guarantee.
     expect(String(redact('hydra -l u -phunter2 host ssh'))).not.toContain('hunter2');
   });

@@ -656,7 +656,7 @@ class TestBasicAuthShortFlagToolScope:
 class TestSegmentSplitterSeparatorAtomicity:
     """Codex review cycle 3 finding 1: the splitter used to revisit the
     second ``&`` of ``&&``, which the new segment-reconstructor in
-    ``_unquote_options_in_credential_segments`` would emit as a stray
+    ``unquote_options_in_credential_segments`` would emit as a stray
     extra ``&`` in the output. The splitter now consumes multi-character
     separators atomically."""
 

@@ -1,0 +1,93 @@
+{
+  "format": "lilrae.redaction-rules/v1",
+  "tool_groups": {
+    "credential": {
+      "names": [
+        "hydra", "medusa", "patator", "crowbar", "sshpass", "wfuzz", "kerbrute",
+        "crackmapexec", "cme", "nxc", "evil-winrm",
+        "bloodhound-python", "bloodhound.py",
+        "mysql", "mariadb", "mysqladmin", "redis-cli",
+        "impacket-psexec", "impacket-smbexec", "impacket-wmiexec", "impacket-secretsdump",
+        "psexec.py", "smbexec.py", "wmiexec.py", "secretsdump.py",
+        "getuserspns.py", "getnpusers.py", "ntlmrelayx.py"
+      ],
+      "prefixes": []
+    },
+    "hash": {
+      "names": [
+        "crackmapexec", "cme", "nxc",
+        "psexec.py", "smbexec.py", "wmiexec.py", "secretsdump.py",
+        "evil-winrm"
+      ],
+      "prefixes": ["impacket-"]
+    },
+    "impacket": {
+      "names": [
+        "psexec.py", "smbexec.py", "wmiexec.py", "dcomexec.py", "atexec.py",
+        "secretsdump.py", "getuserspns.py", "getnpusers.py", "ntlmrelayx.py"
+      ],
+      "prefixes": ["impacket-"]
+    },
+    "ldap": {
+      "names": [
+        "ldapadd", "ldapcompare", "ldapdelete", "ldapmodify", "ldappasswd",
+        "ldapsearch", "ldapwhoami"
+      ],
+      "prefixes": []
+    },
+    "basic_auth": {
+      "names": [
+        "curl", "wget", "smbclient", "smbget", "hydra", "medusa", "kerbrute",
+        "crackmapexec", "cme", "nxc", "evil-winrm",
+        "mysql", "mysqladmin", "mariadb", "redis-cli", "psql", "ldapsearch",
+        "bloodhound-python", "bloodhound.py",
+        "psexec.py", "smbexec.py", "wmiexec.py", "secretsdump.py",
+        "getuserspns.py", "getnpusers.py", "ntlmrelayx.py"
+      ],
+      "prefixes": ["impacket-"]
+    }
+  },
+  "flag_rules": [
+    {
+      "name": "short_password",
+      "flags": ["-p"],
+      "attached_flags": ["-p"],
+      "scope": ["credential"],
+      "unscoped_flags": [],
+      "keep": "port_outside_scope"
+    },
+    {
+      "name": "ntlm_hash",
+      "flags": ["-H"],
+      "attached_flags": ["-H"],
+      "scope": ["hash"],
+      "unscoped_flags": [],
+      "keep": "outside_scope"
+    },
+    {
+      "name": "ntlm_hashes",
+      "flags": ["-hashes", "--hashes"],
+      "attached_flags": [],
+      "scope": ["hash", "impacket"],
+      "unscoped_flags": [],
+      "keep": "outside_scope"
+    },
+    {
+      "name": "ldap_password",
+      "flags": ["-w"],
+      "attached_flags": ["-w"],
+      "scope": ["ldap"],
+      "unscoped_flags": [],
+      "keep": "outside_scope"
+    },
+    {
+      "name": "basic_auth_user",
+      "flags": ["--user", "-u", "-U"],
+      "attached_flags": ["-u", "-U"],
+      "scope": ["basic_auth"],
+      "unscoped_flags": ["--user"],
+      "keep": "non_pair_or_outside_scope"
+    }
+  ],
+  "positional_target_scope": ["impacket"]
+}
