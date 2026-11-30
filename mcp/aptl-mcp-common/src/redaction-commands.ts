@@ -35,7 +35,7 @@ interface ReplaceMatch {
 /** A replacement receives the segment predicate of the current text and a match. */
 type Replacement = (inSeg: InSeg, match: ReplaceMatch) => string;
 
-// `&&` / `||` / `&` / `;` / `|` boundaries split a command line into
+// `&&` / `||` / `&` / `;` / `|` and newline boundaries split a command line into
 // independent shell segments. Per-flag credential-tool detection scans
 // the segment containing the flag, so `nmap -p 22 ... && hydra -p X`
 // keeps nmap's port visible while masking hydra's password.
@@ -95,7 +95,8 @@ function splitTopLevelSegments(command: string): { start: number; end: number }[
       i++;
       continue;
     }
-    if (ch === '|' || ch === ';') {
+    // A newline ends a command, as `;` does, unless a quote or a backslash hides it.
+    if (ch === '|' || ch === ';' || ch === '\n') {
       segments.push({ start, end: i });
       start = i + 1;
       i++;
@@ -116,8 +117,55 @@ function splitTopLevelSegments(command: string): { start: number; end: number }[
   return segments;
 }
 
+// The characters that quote removal can drop.
+const QUOTE_SYNTAX_PATTERN = /[\\'"]/g;
+const HAS_QUOTE_SYNTAX = /[\\'"]/;
+
+/**
+ * Return `text` without its shell quotes and escape backslashes. The quote
+ * model is the model of `splitTopLevelSegments`: a backslash escapes the
+ * next character, also inside quotes, and a quote toggles unless the other
+ * quote is open. The result serves only tool classification, because a
+ * shell runs `"nxc"` and `h"yd"ra` as the tools they name. The scan visits
+ * only quotes and backslashes. Mirrors `_shell_unquoted` in Python.
+ */
+function shellUnquoted(text: string): string {
+  const parts: string[] = [];
+  let inSingle = false;
+  let inDouble = false;
+  let cursor = 0;
+  let nextFree = 0;
+  for (const match of text.matchAll(QUOTE_SYNTAX_PATTERN)) {
+    const i = match.index;
+    if (i < nextFree) continue;
+    const ch = text[i];
+    const toggles = (ch === "'" && !inDouble) || (ch === '"' && !inSingle);
+    if (ch === '\\') {
+      nextFree = i + 2;
+    } else if (!toggles) {
+      continue;
+    } else if (ch === "'") {
+      inSingle = !inSingle;
+    } else {
+      inDouble = !inDouble;
+    }
+    parts.push(text.slice(cursor, i));
+    cursor = i + 1;
+  }
+  parts.push(text.slice(cursor));
+  return parts.join('');
+}
+
+/**
+ * Whether any tool-group pattern of `scope` names a tool in `text` or in its
+ * text after quote removal, so a quoted program name selects its group too.
+ * Mirrors Python `segment_hits`.
+ */
 function segmentHits(text: string, scope: readonly RegExp[]): boolean {
-  return scope.some((re) => re.test(text));
+  if (scope.some((re) => re.test(text))) return true;
+  if (!HAS_QUOTE_SYNTAX.test(text)) return false;
+  const unquoted = shellUnquoted(text);
+  return scope.some((re) => re.test(unquoted));
 }
 
 /**

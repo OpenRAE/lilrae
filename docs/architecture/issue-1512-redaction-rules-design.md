@@ -124,7 +124,7 @@ and exports, and the availability of the redactor.
 | A refactor changes what is masked. | Source to redactor output | Each engine builds the earlier patterns in the earlier order. The earlier expected outputs stay unchanged. New tests pin the two TypeScript key changes. | `tests/test_redaction.py`, `redaction.test.ts`, the shared parity corpus, and the fuzz tests. |
 | The two languages drift. | Python to TypeScript | Both engines read the same rule file. The TypeScript test compares the build copy with the source. | `redaction.test.ts`; both parity tests. |
 | A bad rule edit turns off redaction. | Repository to redactor | Closed schema, closed keep conditions, reference and uniqueness checks. A failure stops import. | Rule validation tests in both languages. |
-| A slow regex blocks the redactor. | Hostile text to redactor | The value fragments and the 64 KiB scan windows do not change. Tool and flag names are escaped. The depth cap stays 100. | Bounds and fuzz tests. |
+| A slow regex blocks the redactor. | Hostile text to redactor | The value fragments do not change. #1846 removes the 64 KiB scan windows, because each pass is linear or O(n log n). Tool and flag names are escaped. The depth cap stays 100. | Bounds and fuzz tests. |
 | A failure message shows data. | Redactor to log | Fixed messages. No exception chain. | Validation tests check the message. |
 
 Residual risk: a reviewer must catch a rule edit that narrows a scope.
@@ -180,13 +180,13 @@ sequenceDiagram
     participant P as positional targets
     R->>G: PEM, authorization, cookie, key-value, bearer, URL
     G->>R: text
-    R->>U: each scan window
+    R->>U: the whole string
     U->>F: text
     loop each rule in file order
         F->>F: six or three passes, segment scope rebuilt after a change
     end
     F->>P: text
-    P->>R: redacted window
+    P->>R: redacted text
 ```
 
 ## Policy and Architecture as Code

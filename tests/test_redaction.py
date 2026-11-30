@@ -809,7 +809,7 @@ class TestRedactorBounds:
     def test_impacket_positional_no_at_is_linear_not_redos(self):
         # `user:value` with no terminating `@`: before the fix this drove
         # `_IMPACKET_POSITIONAL_*` into O(n^2) backtracking. Stay under
-        # _MAX_SCAN_LEN so the pattern actually runs (the cap doesn't mask it).
+        # the former scan window, as the case was written for it.
         payload = "impacket-psexec " + "a" * 20000 + ":" + "b" * 20000
         _, elapsed = self._redact_within_budget(payload)
         assert elapsed < self._BUDGET_S
@@ -830,12 +830,9 @@ class TestRedactorBounds:
         assert redact("echo hello:world@notatool") == "echo hello:world@notatool"
 
     def test_oversized_input_is_bounded_and_still_redacts_linear_secrets(self):
-        from aptl.utils.redaction import _MAX_SCAN_LEN
-
         payload = (
             "psexec.py " + "a" * 90000 + ":" + "b" * 90000 + " password=hunter2"
         )
-        assert len(payload) > _MAX_SCAN_LEN
         out, elapsed = self._redact_within_budget(payload)
         assert elapsed < self._BUDGET_S
         # Linear key/value redaction still applies above the cap...
@@ -857,27 +854,64 @@ class TestRedactorBounds:
         assert out == payload
 
     def test_oversized_input_still_runs_command_flag_passes(self):
-        from aptl.utils.redaction import _MAX_SCAN_LEN
-
         command = "hydra -l admin -p 1234 ssh://host"
         payload = ("x" * 100 + "\n") * 2000 + command
-        assert len(payload) > _MAX_SCAN_LEN
         out, elapsed = self._redact_within_budget(payload)
         assert elapsed < self._BUDGET_S
         assert out.endswith(f"hydra -l admin -p {REDACTED} ssh://host")
 
-    def test_command_scan_windows_cover_the_text_in_bounded_parts(self):
-        from aptl.utils.redaction import _MAX_SCAN_LEN, _command_scan_windows
+    # Four times the former 64 KiB scan window: a quadratic pass costs minutes
+    # here, and the linear passes take a fraction of the budget.
+    _HOSTILE_SIZE = 256 * 1024
 
-        text = ("y" * (_MAX_SCAN_LEN - 10) + "\n") + "z" * (_MAX_SCAN_LEN + 5) + " tail"
-        windows = _command_scan_windows(text)
-        assert windows[0] == (0, _MAX_SCAN_LEN - 9)  # ends after the newline
-        assert windows[1] == (_MAX_SCAN_LEN - 9, 2 * _MAX_SCAN_LEN - 9)  # hard cut
-        assert windows[-1][1] == len(text)
-        assert all(b == c for (_, b), (c, _) in zip(windows, windows[1:]))
-        assert all(0 < end - start <= _MAX_SCAN_LEN for start, end in windows)
-        assert _command_scan_windows("") == []
-        assert _command_scan_windows("a b") == [(0, 3)]
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "-" * _HOSTILE_SIZE,
+            "--a " * (_HOSTILE_SIZE // 4),
+            "psexec.py " + "u:x!" * (_HOSTILE_SIZE // 4),
+            'hydra -p "' + "a " * (_HOSTILE_SIZE // 2),
+            "hydra " + "&a" * (_HOSTILE_SIZE // 2),
+            'echo "nxc" ' + "-H h " * (_HOSTILE_SIZE // 5),
+            "hydra " + "a/" * (_HOSTILE_SIZE // 2),
+        ],
+        ids=["dash-run", "flag-tokens", "targets", "open-quote", "ampersands", "quoted-tool", "slashes"],
+    )
+    def test_whole_string_scan_of_hostile_input_is_linear(self, payload):
+        # The command passes scan the whole string, with no window (#1846).
+        _, elapsed = self._redact_within_budget(payload)
+        assert elapsed < self._BUDGET_S
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "psexec.py a:" + "b" * 2_000_000,
+            "hydra -p " + "\\a" * 1_000_000,
+            'hydra -p "' + "\\a" * 1_000_000 + '"',
+            'password="' + "\\a" * 1_000_000 + '"',
+        ],
+        ids=["long-word-run", "escaped-bare-value", "escaped-quoted-value", "escaped-key-value"],
+    )
+    def test_long_values_keep_constant_scan_memory(self, payload):
+        # With no scan window, a greedy group loop kept about 120 bytes of
+        # backtracking state for each character, and the target scanner kept
+        # an end for each character of a value (#1846).
+        import tracemalloc
+
+        tracemalloc.start()
+        try:
+            redact(payload)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert peak < 64 * 1024 * 1024
+
+    def test_targets_that_share_a_rejected_host_scan_it_once(self):
+        # Each candidate scanned the host after a shared `@` again (#1846).
+        payload = "psexec.py " + "!a:" * 20000 + "@" + "h" * 60000 + "~"
+        out, elapsed = self._redact_within_budget(payload)
+        assert elapsed < self._BUDGET_S
+        assert out == payload
 
     def test_deep_dict_fails_closed_without_recursionerror(self):
         from aptl.utils.redaction import _MAX_DEPTH

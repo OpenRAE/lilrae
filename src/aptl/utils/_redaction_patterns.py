@@ -44,10 +44,11 @@ _KEY_RB = r"(?![a-zA-Z0-9])"
 # value is masked up to its closing quote, also when it holds white space or a
 # delimiter; a backslash escapes the next character in it. Another value
 # stops at a quote, white space, or a delimiter, so URL query strings and
-# shell pairs mask only the value. The replacement keeps the quotes.
+# shell pairs mask only the value. The replacement keeps the quotes. The
+# quoted loops are possessive, as the flag value forms below explain.
 SENSITIVE_KV_RE = re.compile(
     rf"({_KEY_LB}{_SENSITIVE_KEY_PATTERN}{_KEY_RB}['\"]?\s*[=:]\s*)"
-    r"(?:\"((?:\\.|[^\"\\])+)\"|'((?:\\.|[^'\\])+)'|(['\"]?)([^'\"&\s,;|]+)(['\"]?))",
+    r"(?:\"((?:\\.|[^\"\\])++)\"|'((?:\\.|[^'\\])++)'|(['\"]?)([^'\"&\s,;|]+)(['\"]?))",
     re.IGNORECASE,
 )
 
@@ -71,8 +72,10 @@ BARE_BEARER_RE = re.compile(rf"({_KEY_LB}bearer\s+){_VALUE_PATTERN}", re.IGNOREC
 # same run cannot match when the first `--` does not, so the output is the
 # same as for `--[\w-]*...` alone. Without this anchor the regex re-scanned
 # the run from every `--` in it, which is quadratic on long dash runs.
+# The prefix loop is possessive: it stops at the first `--` and has nothing to
+# give back, so CPython keeps no state for each character of a long run (#1846).
 CLI_FLAG_RE = re.compile(
-    rf"((?<![\w-])(?:\w|-(?!-))*--[\w-]*{_SENSITIVE_KEY_PATTERN}{_KEY_RB}\s+)"
+    rf"((?<![\w-])(?:\w|-(?!-))*+--[\w-]*{_SENSITIVE_KEY_PATTERN}{_KEY_RB}\s+)"
     rf"{_VALUE_PATTERN}",
     re.IGNORECASE,
 )
@@ -137,10 +140,17 @@ def redact_authorization(match: re.Match[str]) -> str:
 # (Sonar S5852). The bare forms are escape-aware: `(?:\\.|[^\s'"\\])+`
 # consumes `\<anything>` plus ordinary characters, so `hydra -p correct\ horse`
 # is one shell token. An attached bare value cannot start with `=`.
-DQ_VALUE = r'"[^"\\]*(?:\\.[^"\\]*)*"'
-SQ_VALUE = r"'[^'\\]*(?:\\.[^'\\]*)*'"
-BARE_VALUE = r"(?:\\.|[^\s'\"\\])+"
-ATTACHED_BARE_VALUE = r"[^\s='\"](?:\\.|[^\s'\"\\])*"
+#
+# Each loop is possessive. A backslash is consumed only by `\\.` and every
+# other character only by the class, so the loops have one parse and the
+# possessive form finds the same matches. CPython keeps backtracking state for
+# each iteration of a greedy group, about 120 bytes for each character of a
+# long value; a possessive loop keeps none (#1846). TypeScript has no
+# possessive loops and needs none: V8 keeps no such state.
+DQ_VALUE = r'"[^"\\]*+(?:\\.[^"\\]*+)*+"'
+SQ_VALUE = r"'[^'\\]*+(?:\\.[^'\\]*+)*+'"
+BARE_VALUE = r"(?:\\.|[^\s'\"\\])++"
+ATTACHED_BARE_VALUE = r"[^\s='\"](?:\\.|[^\s'\"\\])*+"
 
 # Impacket positional `user:password@host` / `domain/user:password@host`.
 # Mirrors impacket's own `parse_target` (`[^@]*` for the password), so the

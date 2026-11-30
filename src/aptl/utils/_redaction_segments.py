@@ -17,8 +17,11 @@ type Replacement = Callable[[InSegPredicate, MatchLike], str]
 type SubPattern = re.Pattern[str] | ImpacketTargetPattern
 type SegmentTest = tuple[re.Pattern[str], ...]
 
-# The characters that change the quote, escape, or segment state.
-_SEGMENT_SPECIAL_RE = re.compile(r"[\\'\"|;&]")
+# The characters that change the quote, escape, or segment state. A newline
+# ends a command, as ``;`` does, unless a quote or a backslash hides it.
+_SEGMENT_SPECIAL_RE = re.compile(r"[\\'\"|;&\n]")
+# The characters that quote removal can drop.
+_QUOTE_SYNTAX_RE = re.compile(r"[\\'\"]")
 
 
 def _ampersand_step(command: str, i: int) -> int:
@@ -77,27 +80,68 @@ class _ShellQuotes:
         self.single = False
         self.double = False
 
-    def consumes(self, ch: str) -> bool:
-        """Toggle on a quote; whether ``ch`` is a quote or quoted text."""
+    def toggles(self, ch: str) -> bool:
+        """Toggle on a quote that is shell syntax; whether ``ch`` toggled."""
         if ch == "'" and not self.double:
             self.single = not self.single
             return True
         if ch == '"' and not self.single:
             self.double = not self.double
             return True
-        return self.single or self.double
+        return False
+
+    def consumes(self, ch: str) -> bool:
+        """Toggle on a quote; whether ``ch`` is a quote or quoted text."""
+        return self.toggles(ch) or self.single or self.double
 
 
 def _separator_advance(command: str, i: int) -> int:
     """How far a top-level separator at ``i`` moves the segment start (0 = none)."""
-    if command[i] in "|;":
+    if command[i] in "|;\n":
         return 1
     return _ampersand_step(command, i)
 
 
+def _shell_unquoted(text: str) -> str:
+    """Return ``text`` without its shell quotes and escape backslashes.
+
+    The quote model is the model of :func:`_split_top_level_segments`: a
+    backslash escapes the next character, also inside quotes, and a quote
+    toggles unless the other quote is open. The result serves only tool
+    classification, because a shell runs ``"nxc"`` and ``h"yd"ra`` as the
+    tools they name. The scan visits only quotes and backslashes.
+    """
+    parts: list[str] = []
+    quotes = _ShellQuotes()
+    cursor = 0
+    next_free = 0
+    for match in _QUOTE_SYNTAX_RE.finditer(text):
+        i = match.start()
+        if i < next_free:
+            continue
+        if text[i] == "\\":
+            parts.append(text[cursor:i])
+            cursor = i + 1
+            next_free = i + 2
+        elif quotes.toggles(text[i]):
+            parts.append(text[cursor:i])
+            cursor = i + 1
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
 def segment_hits(text: str, segment_test: SegmentTest) -> bool:
-    """Whether any tool-group pattern of ``segment_test`` matches ``text``."""
-    return any(test.search(text) for test in segment_test)
+    """Whether any tool-group pattern of ``segment_test`` names a tool in ``text``.
+
+    The patterns test the source text and its text after quote removal, so
+    a quoted program name selects its group too.
+    """
+    if any(test.search(text) for test in segment_test):
+        return True
+    if not _QUOTE_SYNTAX_RE.search(text):
+        return False
+    unquoted = _shell_unquoted(text)
+    return any(test.search(unquoted) for test in segment_test)
 
 
 def _segment_predicate(
@@ -150,7 +194,7 @@ def unquote_options_in_credential_segments(
     last_end = 0
     for s, e in segments:
         if s > last_end:
-            # Preserve the separator characters (``&&``/``||``/``;``/``|``/``&``).
+            # Preserve the separator characters (``&&``/``||``/``;``/``|``/``&``/newline).
             out_parts.append(command[last_end:s])
         seg = command[s:e]
         if context_hit or segment_hits(seg, segment_test):

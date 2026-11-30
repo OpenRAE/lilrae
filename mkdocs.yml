@@ -217,6 +217,7 @@ nav:
       - Seat access preflight: specs/1178-vm-seat-access-preflight.md
       - Native request observation assessment: architecture/issue-1420-request-observation-decision.md
       - Participant architecture assessment: architecture/participant-tool-admission.md
+      - "Issue #1846 Redaction Scan Design": architecture/issue-1846-redaction-scan-design.md
       - "Issue #1707 Admitted Participant Smoke Providers": architecture/issue-1707-participant-smoke-provider-preflight.md
       - "Issue #1705 TechVault Capture Context": architecture/issue-1705-techvault-capture-context-preflight.md
       - "Issue #1705 TechVault Capture Context Design": architecture/issue-1705-techvault-capture-context-design.md

@@ -4,8 +4,8 @@ The same flag means different things to different tools: ``-p`` is a port to
 nmap but a password to hydra; ``-H`` is an HTTP header to curl but an NTLM
 hash to crackmapexec; ``-w`` is a wordlist to hydra but an LDAP bind password
 to ldapsearch. So each rule is scoped per shell segment: the command splits on
-top-level ``&&``/``||``/``;``/``|``/``&``, and a flag value is masked only by
-the rule decision for the segment that holds it. ``redaction_rules.json``
+top-level ``&&``/``||``/``;``/``|``/``&`` and newlines, and a flag value is
+masked only by the rule decision for the segment that holds it. ``redaction_rules.json``
 holds the rules. Keep this engine in parity with ``redaction-commands.ts``.
 """
 
