@@ -92,9 +92,12 @@ func render(cfg regression.Config, report regression.Report) string {
 	return out.String()
 }
 
-// writeTests writes one line for each test.
+// writeTests writes one line for each test. The line puts the test name
+// before the file name. The Go problem matcher of setup-go reads a line that
+// starts with a Go file name and a colon as an error annotation, and a listed
+// test is not an error.
 func writeTests(out *strings.Builder, tests []regression.Test) {
 	for _, t := range tests {
-		fmt.Fprintf(out, "  %s: %s\n", t.File, t.Name)
+		fmt.Fprintf(out, "  %s in %s\n", t.Name, t.File)
 	}
 }

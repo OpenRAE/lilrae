@@ -54,7 +54,7 @@ func TestRunPrintsTheReport(t *testing.T) {
 			code: 1,
 			want: []string{
 				"regressioncheck: base " + base + ", head ",
-				"regressioncheck: issue #7, bug label true, 1 test(s) replayed\n  calc/calc_test.go: TestValue\n",
+				"regressioncheck: issue #7, bug label true, 1 test(s) replayed\n  TestValue in calc/calc_test.go\n",
 				"calc/calc_test.go:12: malformed regression comment",
 				"regressioncheck: 1 finding(s)\n",
 			},
@@ -96,7 +96,7 @@ func TestRunListsATestThatAnotherPlatformReplays(t *testing.T) {
 	code := run(t.Context(), args, &stdout, &stderr)
 
 	want := "regressioncheck: issue #7, bug label false, 0 test(s) replayed\n" +
-		"regressioncheck: 1 test(s) build only on another platform, whose run replays them\n  calc/calc_test.go: TestValue\n"
+		"regressioncheck: 1 test(s) build only on another platform, whose run replays them\n  TestValue in calc/calc_test.go\n"
 	if code != 0 || !strings.Contains(stdout.String(), want) {
 		t.Errorf("run(%q) = %d with output:\n%s%s\nwant 0 and %q", args, code, stdout.String(), stderr.String(), want)
 	}
