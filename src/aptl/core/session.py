@@ -7,7 +7,6 @@ lifecycle events.
 """
 
 import json
-import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -15,15 +14,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from aptl.core.scenarios import ScenarioStateError
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.utils.logging import get_logger
 
 log = get_logger("session")
-
-try:
-    import fcntl
-except ModuleNotFoundError:
-    # Windows does not provide POSIX flock; session locks become in-process.
-    fcntl = None
 
 _SESSION_FILENAME = "session.json"
 
@@ -158,7 +152,6 @@ class ScenarioSession(object):
             return None
 
         with open(self._session_path, "r", encoding="utf-8") as f:
-            _lock_shared(f.fileno())
             raw = f.read().strip()
         if not raw:
             return None
@@ -373,10 +366,11 @@ class ScenarioSession(object):
         return session
 
     def _write(self, session: ActiveSession) -> None:
-        """Persist session state to disk.
+        """Persist session state to disk atomically.
 
-        Creates the state directory and parent directories if needed.
-        Uses an exclusive file lock to prevent concurrent write corruption.
+        Creates the state directory and parent directories if needed. The new
+        state replaces the file in one rename, so a concurrent reader sees the
+        previous state or the new state, never a truncated file.
 
         Args:
             session: The session to persist.
@@ -384,25 +378,5 @@ class ScenarioSession(object):
         self._state_dir.mkdir(parents=True, exist_ok=True)
         data = _serialize_session(session)
         payload = json.dumps(data, indent=2) + "\n"
-        fd = os.open(
-            str(self._session_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-        )
-        try:
-            _lock_exclusive(fd)
-            os.write(fd, payload.encode("utf-8"))
-        finally:
-            # `os.close(fd)` releases the LOCK_EX as a side effect.
-            os.close(fd)
+        write_file_atomic(self._session_path, payload.encode("utf-8"), mode=None)
         log.debug("Wrote session to %s", self._session_path)
-
-
-def _lock_shared(fd: int) -> None:
-    """Take a shared file lock where the host OS supports POSIX flock."""
-    if fcntl is not None:
-        fcntl.flock(fd, fcntl.LOCK_SH)
-
-
-def _lock_exclusive(fd: int) -> None:
-    """Take an exclusive file lock where the host OS supports POSIX flock."""
-    if fcntl is not None:
-        fcntl.flock(fd, fcntl.LOCK_EX)

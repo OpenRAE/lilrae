@@ -48,8 +48,8 @@ for a single operation. Keep policy arguments at the caller and outside user con
   Preserve thread-local reentry, lock ordering, and release on errors. Keep
   Windows lifecycle `msvcrt` exclusive locking and no-reparse traversal. Shared
   locking unavailable on Windows must still report unsupported instead of busy.
-  The session's pre-lock `O_TRUNC` and the run-store fallback's lack of inter-thread
-  exclusion are pre-existing behaviors. Do not copy either behavior into a shared lock.
+  Issue #1826 removed the session's pre-lock `O_TRUNC` and added inter-thread
+  exclusion to the run-store fallback. Do not bring either defect back into a shared lock.
 
 ### Atomic writes and modes for issue #1826
 
