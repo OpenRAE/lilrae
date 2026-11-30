@@ -1,7 +1,8 @@
 """Load, validate, and compile the shared redaction rules.
 
 ``redaction_rules.json`` is the one rule source for the Python and TypeScript
-redactors: the command-line flag rules and the mapping-key rules. Each language validates it and builds its own patterns from it.
+redactors: the command-line flag rules and the mapping-key rules. Each
+language validates it and builds its own patterns from it.
 Mirror a change to the schema or the pattern shapes in ``redaction-rules.ts``.
 
 The redaction import closure uses only the standard library: the installed

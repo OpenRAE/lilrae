@@ -99,13 +99,21 @@ function safeCountDefault(value: unknown): boolean {
   return isPlainRecord(value) && value.kind === 'literal' && publicCount(value.value);
 }
 
-const COUNT_DECLARATION_MEMBERS = new Set(['target_id', 'value_type', 'allowed_value_kinds', 'sensitivity', 'aliases', 'default']);
+const COUNT_DECLARATION_MEMBERS = new Set([
+  'target_id',
+  'value_type',
+  'allowed_value_kinds',
+  'sensitivity',
+  'aliases',
+  'default',
+]);
 
 /** Recognize the closed native integer declaration shape. */
 function countDeclaration(name: string, item: Record<string, unknown>): boolean {
   return Object.keys(item).every((key) => COUNT_DECLARATION_MEMBERS.has(key))
     && item.target_id === name && item.value_type === 'integer'
-    && Array.isArray(item.allowed_value_kinds) && item.allowed_value_kinds.length === 1 && item.allowed_value_kinds[0] === 'literal'
+    && Array.isArray(item.allowed_value_kinds) && item.allowed_value_kinds.length === 1
+    && item.allowed_value_kinds[0] === 'literal'
     && ['public', 'internal'].includes(item.sensitivity as string)
     && safeCountDefault(item.default);
 }
