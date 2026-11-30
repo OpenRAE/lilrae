@@ -301,6 +301,8 @@ nav:
     - Shared containment wrapper: architecture/containment-wrapper.md
     - CI verification: architecture/ci-verification.md
     - Design-check tools: architecture/design-checks.md
+    - "Issue #1511 Shared Concerns Preflight": architecture/issue-1511-shared-concerns-preflight.md
+    - "Issue #1826 Atomic Writes and File Modes Design": architecture/issue-1826-atomic-writes-design.md
     - "Issue #1510 Code Quality Architecture Design": architecture/issue-1510-code-quality-design.md
     - "Issue #1372 Capture Spec Version Design": architecture/issue-1372-capture-spec-version-design.md
     - Pack Boundary: architecture/pack-boundary-design.md

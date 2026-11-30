@@ -12,7 +12,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import secrets
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,6 +20,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 from aptl.appliance.seat.image_disk_cache import SeatImageError, _cache_entry
 from aptl.utils.deterministic_archive import open_nofollow
+from aptl.utils.atomic_write import write_file_atomic
 
 _DEFAULT_REPOSITORY = "ghcr.io/brad-edwards/aptl-seat"
 _MAX_BYTES = 256 * 1024
@@ -67,16 +67,7 @@ def _write_private(path: Path, payload: bytes) -> None:
     from aptl.appliance.seat.persistence import _ensure_seat_root
 
     _ensure_seat_root(path.parent)
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
-    try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_file_atomic(path, payload)
 
 
 def configure_trust(cache: Path, reference: str, public_key: Path) -> None:

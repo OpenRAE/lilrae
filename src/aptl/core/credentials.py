@@ -16,13 +16,13 @@ Credential Writes" (issue #266) still applies; ADR-028 only changes
 state tree instead of back over ``config/``).
 """
 
-import os
 import re
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
+from aptl.utils.atomic_write import write_file_atomic
+from aptl.utils.file_modes import FileModeError, enforce_mode
 from aptl.utils.logging import get_logger
 
 log = get_logger("credentials")
@@ -148,109 +148,77 @@ def _canonical_generated_path(
     return expected
 
 
-def _enforce_mode(path: Path, mode: int, kind: str) -> None:
-    """``chmod`` *path* to *mode* and (on POSIX) verify it stuck.
+def _mode_error(exc: FileModeError, kind: str) -> CredentialRenderError:
+    """Translate a mode failure into the rendered-config error message."""
 
-    The rendered-config tree's permissions are part of the artifact
-    contract — the ``0o700`` directory is the host-side access control,
-    and a ``0o644`` file is what the non-root container process needs to
-    read its bind mount — not a best-effort diagnostic. So a ``chmod``
-    that errors, or that the filesystem silently ignores, fails the
-    render rather than letting lab start succeed with wrong permissions.
-    Off POSIX (where file modes are advisory) the chmod is best-effort
-    and not verified.
-
-    Raises:
-        CredentialRenderError: on POSIX, if the chmod errored or the
-            effective mode does not match *mode*.
-    """
-    try:
-        path.chmod(mode)
-    except (OSError, NotImplementedError) as exc:
-        if os.name != "posix":
-            # Off POSIX file modes are advisory; a chmod failure is benign.
-            log.debug(
-                "chmod %s on %s not honoured on this platform: %s",
-                oct(mode),
-                path,
-                exc,
-            )
-            return
-        raise CredentialRenderError(
-            f"Could not set required mode {oct(mode)} on rendered-config "
-            f"{kind} {path}: {exc}"
-        ) from exc
-    if os.name != "posix":
-        return
-    effective = path.stat().st_mode & 0o777
-    if effective != mode:
-        raise CredentialRenderError(
-            f"Rendered-config {kind} {path} retained mode {oct(effective)}, "
-            f"required {oct(mode)} (filesystem may not honour POSIX modes); "
-            "refusing to render credentials here"
+    if exc.effective is None:
+        return CredentialRenderError(
+            f"Could not set required mode {oct(exc.required)} on rendered-config "
+            f"{kind} {exc.path}: {exc.__cause__}"
         )
+    return CredentialRenderError(
+        f"Rendered-config {kind} {exc.path} retained mode {oct(exc.effective)}, "
+        f"required {oct(exc.required)} (filesystem may not honour POSIX modes); "
+        "refusing to render credentials here"
+    )
 
 
-def _ensure_secure_dir(directory: Path) -> None:
+def ensure_rendered_dir(directory: Path) -> None:
     """Create *directory* (and parents) and enforce ``0o700`` on it.
 
     Parents are created with the OS default mode; *directory* itself is
     ``0o700`` (owner-only) — the real host-side access control for the
     credentialized files underneath, since no other local user can
     traverse into it, even though the files themselves are ``0o644`` so a
-    container process can read them across a bind mount. A chmod that
-    fails or doesn't stick aborts the render (see :func:`_enforce_mode`).
+    container process can read them across a bind mount.
+
+    The rendered-config tree's permissions are part of the artifact
+    contract, not a best-effort diagnostic. So a ``chmod`` that errors, or
+    that the filesystem silently ignores, fails the render rather than
+    letting lab start succeed with wrong permissions. Off POSIX (where file
+    modes are advisory) the chmod is best-effort and not verified.
+
+    Raises:
+        CredentialRenderError: on POSIX, if the mode cannot be enforced.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    _enforce_mode(directory, _DIR_MODE, "directory")
-
-
-def _atomic_write_secure(target: Path, content: str) -> None:
-    """Write *content* to *target* atomically, then chmod it to ``_FILE_MODE``.
-
-    Writes to a freshly created temp file in *target*'s (already
-    containment-checked) parent directory, then ``os.replace`` onto
-    *target*, so a reader never sees a partially written credential file.
-    The temp file is created by :func:`tempfile.mkstemp` with an
-    unpredictable name and ``O_CREAT | O_EXCL | O_NOFOLLOW`` semantics
-    (mode ``0o600`` transiently), so a pre-planted ``<name>.tmp`` symlink
-    can neither redirect the secret outside the project nor be renamed
-    into *target*; the parent dir was resolved and containment-checked by
-    the caller before this point. The final ``chmod`` widens the file to
-    ``_FILE_MODE`` (``0o644``) so the container process can read it across
-    its bind mount — the ``0o700`` parent directory is what keeps other
-    local users out.
-    """
-    parent = target.parent
-    fd, tmp_name = tempfile.mkstemp(
-        dir=parent, prefix=f".{target.name}.", suffix=".tmp"
-    )
-    tmp = Path(tmp_name)
-    # Defence in depth: the temp file lives in the containment-checked
-    # parent under an unpredictable name, but assert it anyway so this
-    # module's project-rooting guarantee holds for the temp path too.
-    if not tmp.resolve().is_relative_to(parent.resolve()):
-        os.close(fd)
-        tmp.unlink(missing_ok=True)
-        raise PathContainmentError(
-            f"Temp render path {tmp} escapes its output directory {parent}"
-        )
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        # mkstemp created the temp file 0o600; os.replace adopts that mode
-        # onto target (and, if target is a symlink, replaces the link
-        # itself rather than following it). The temp file disappears on a
-        # successful rename; on failure the cleanup below removes it so a
-        # secret-bearing temp file is never left behind. The chmod that
-        # follows widens it from the transient 0o600 to _FILE_MODE.
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-    _enforce_mode(target, _FILE_MODE, "file")
+        enforce_mode(directory, _DIR_MODE)
+    except FileModeError as exc:
+        raise _mode_error(exc, "directory") from exc
+
+
+def enforce_rendered_file_mode(path: Path) -> None:
+    """Enforce the rendered-config file mode on an existing *path*.
+
+    Raises:
+        CredentialRenderError: on POSIX, if the mode cannot be enforced.
+    """
+    try:
+        enforce_mode(path, _FILE_MODE)
+    except FileModeError as exc:
+        raise _mode_error(exc, "file") from exc
+
+
+def write_rendered_file(target: Path, content: str) -> None:
+    """Write *content* to *target* atomically with mode ``_FILE_MODE``.
+
+    The caller has containment-checked *target*'s parent directory. The
+    staged file cannot be redirected by a planted file or symlink (see
+    :mod:`aptl.utils.atomic_write`), so a reader never sees a partially
+    written credential file. The ``_FILE_MODE`` (``0o644``) mode lets the
+    container process read the file across its bind mount; the ``0o700``
+    parent directory is what keeps other local users out.
+
+    Raises:
+        CredentialRenderError: on POSIX, if the mode cannot be enforced.
+    """
+    try:
+        write_file_atomic(
+            target, content.encode("utf-8"), mode=_FILE_MODE, verify_mode=True
+        )
+    except FileModeError as exc:
+        raise _mode_error(exc, "file") from exc
 
 
 def _render_secure(
@@ -301,14 +269,14 @@ def _render_secure(
     # it (a symlink at .aptl/config or the output file could otherwise
     # redirect the chmod/write at a tracked file or outside the project).
     output_path = _canonical_generated_path(project_dir, output_relpath)
-    _ensure_secure_dir(project_dir / _RENDERED_CONFIG_ROOT)
-    _ensure_secure_dir(output_path.parent)
+    ensure_rendered_dir(project_dir / _RENDERED_CONFIG_ROOT)
+    ensure_rendered_dir(output_path.parent)
     # The mkdir calls above create real directories; re-verify so a
     # pre-existing component that was a symlink (and thus rejected) can't
     # have been re-introduced between the first check and the write.
     _canonical_generated_path(project_dir, output_relpath)
 
-    _atomic_write_secure(output_path, rendered)
+    write_rendered_file(output_path, rendered)
     return output_path
 
 

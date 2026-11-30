@@ -108,6 +108,8 @@ docs/architecture/issue-1424-runtime-retry-ownership-design.md
 docs/architecture/issue-1447-runtime-owner-handoff.md
 docs/architecture/issue-1465-released-experiment-tuple-design.md
 docs/architecture/issue-1510-code-quality-design.md
+docs/architecture/issue-1511-shared-concerns-preflight.md
+docs/architecture/issue-1826-atomic-writes-design.md
 docs/architecture/issue-1603-released-module-design.md
 docs/architecture/issue-1646-scoped-tool-affordances-design.md
 docs/architecture/issue-1667-documentation-preflight.md

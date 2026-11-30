@@ -16,6 +16,7 @@ from typing import Protocol
 from aptl.appliance.seat.errors import SeatLauncherError
 from aptl.appliance.seat.private_vm import _start_private_vm
 from aptl.core.appliance_boundary_inventory import BoundaryEndpoint
+from aptl.utils.atomic_write import write_file_atomic
 
 # Intentional RFC 1918 guest-only network.
 QEMU_SLIRP_SUBNET = "10.0.2.0/24"
@@ -402,22 +403,16 @@ def write_vm_pid(seat_root: Path, pid: int | None) -> None:
     identity = _read_process_identity(pid)
     if identity is None:
         raise SeatLauncherError("failed-launch", "VM process identity unavailable")
-    temporary = path.with_name(f".{path.name}.{os.getpid()}")
-    temporary.write_text(
-        json.dumps(
-            {
-                "pid": identity.pid,
-                "start_time_ticks": identity.start_time_ticks,
-                "executable": identity.executable,
-            },
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        + "\n",
-        encoding="utf-8",
+    payload = json.dumps(
+        {
+            "pid": identity.pid,
+            "start_time_ticks": identity.start_time_ticks,
+            "executable": identity.executable,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
     )
-    temporary.chmod(0o600)
-    os.replace(temporary, path)
+    write_file_atomic(path, (payload + "\n").encode("utf-8"))
 
 
 def _clear_unverified_vm_pid(seat_root: Path) -> None:

@@ -18,6 +18,7 @@ from aptl.appliance.seat._device import write_character_device
 from aptl.appliance.seat.errors import SeatLauncherError
 from aptl.core.appliance_boundary_inventory import GuestBoundaryObservation
 from aptl.utils.strict_json import model_validate_json_strict
+from aptl.utils.atomic_write import write_file_atomic
 
 MAX_READINESS_BYTES = 256 * 1024
 
@@ -70,25 +71,12 @@ def publish_readiness_challenge(
         nonce=secrets.token_hex(32),
     )
     payload = rfc8785.dumps(challenge.model_dump(mode="json"))
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
     try:
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
-            0o400,
-        )
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-        path.chmod(0o400)
+        write_file_atomic(path, payload, mode=0o400)
     except OSError as exc:
         raise SeatLauncherError(
             "failed-readiness", "guest readiness challenge could not be staged"
         ) from exc
-    finally:
-        temporary.unlink(missing_ok=True)
     return challenge
 
 

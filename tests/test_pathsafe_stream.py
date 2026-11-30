@@ -44,6 +44,34 @@ def test_identical_content_is_accepted_again(tmp_path):
     assert _names(tmp_path / "blobs") == [_DIGEST]
 
 
+@pytest.mark.parametrize("repeat", [1, 2], ids=["first", "identical-retry"])
+def test_the_directory_sync_sees_only_the_published_name(
+    tmp_path, monkeypatch, repeat
+):
+    import stat
+
+    blobs = tmp_path / "blobs"
+    seen = []
+    real_fsync = os.fsync
+
+    def recording_fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            seen.append(sorted(os.listdir(fd)))
+        real_fsync(fd)
+
+    for _ in range(repeat - 1):
+        create_content_addressed_nofollow(
+            tmp_path, "blobs", iter(_CHUNKS), reserve_fraction=0.0
+        )
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+    create_content_addressed_nofollow(
+        tmp_path, "blobs", iter(_CHUNKS), reserve_fraction=0.0
+    )
+
+    assert seen and all(names == [_DIGEST] for names in seen)
+    assert _names(blobs) == [_DIGEST]
+
+
 def test_different_bytes_at_the_digest_name_are_refused(tmp_path):
     (tmp_path / "blobs").mkdir()
     (tmp_path / "blobs" / _DIGEST).write_bytes(b"other content")

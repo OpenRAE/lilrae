@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import secrets
 import stat
 from pathlib import Path
 
@@ -13,6 +11,7 @@ from pydantic import ValidationError
 from aptl.appliance.seat.errors import SeatLauncherError
 from aptl.appliance.seat.models import SeatRecord
 from aptl.utils.deterministic_archive import open_nofollow
+from aptl.utils.atomic_write import write_file_atomic
 
 
 def _ensure_seat_root(seat_root: Path) -> None:
@@ -73,24 +72,10 @@ def persist_seat_record(seat_root: Path, record: SeatRecord) -> None:
 
     _ensure_seat_root(seat_root)
     path = seat_state_path(seat_root)
-    temporary = path.with_name(f".seat-state.{os.getpid()}-{secrets.token_hex(8)}")
     payload = rfc8785.dumps(record.model_dump(mode="json"))
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
     try:
-        fd = os.open(temporary, flags, 0o600)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        write_file_atomic(path, payload)
     except OSError as exc:
         raise SeatLauncherError(
             "corrupt-seat-state", "seat state could not be persisted"
         ) from exc
-    finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass

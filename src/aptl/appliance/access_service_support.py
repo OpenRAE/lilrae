@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from aptl.appliance.seat.launch_descriptor import SeatLaunchDescriptor
 from aptl.core.appliance_boundary import ApplianceBoundaryPolicy
-from aptl.core._soc_ca_io import _atomic_write
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.core.appliance_boundary_inventory import GuestBoundaryObservation
 from aptl.core.config import load_config
 from aptl.workbench.guest_binding import (
@@ -100,7 +100,13 @@ def _write_runtime_observation(
         host=request.host_observation,
         guest=guest,
     )
-    _atomic_write(path, (observation.model_dump_json() + "\n").encode(), mode=0o600)
+    write_file_atomic(
+        path,
+        (observation.model_dump_json() + "\n").encode(),
+        mode=0o600,
+        verify_mode=True,
+        make_parents=True,
+    )
     os.chown(path, uid, gid)
 
 
@@ -153,7 +159,7 @@ def _prepare_dispatch_home(home: Path, *, uid: int, gid: int) -> None:
     payload = read_contained_nofollow(Path.home(), ".ssh/aptl_lab_key")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory.chmod(0o700)
-    _atomic_write(target, payload, mode=0o600)
+    write_file_atomic(target, payload, mode=0o600, verify_mode=True, make_parents=True)
     os.chown(directory, uid, gid)
     os.chown(target, uid, gid)
 
@@ -200,7 +206,13 @@ def _stage_dispatch_metadata(
         payloads[target] = read_contained_nofollow(source.parent, source.name)
     for target, payload in payloads.items():
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _atomic_write(target, payload, mode=0o640)
+        write_file_atomic(
+            target,
+            payload,
+            mode=0o640,
+            verify_mode=True,
+            make_parents=True,
+        )
         os.chown(target, -1, gid)
     for directory in (destination, *(p for p in destination.rglob("*") if p.is_dir())):
         directory.chmod(0o750)
