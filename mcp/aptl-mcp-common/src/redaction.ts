@@ -12,6 +12,7 @@
  */
 
 import { REDACTED } from './redaction-command-patterns.js';
+import { RULES } from './redaction-rules.js';
 import { redactCommandFlags, argvScope, argvFlagValueIndices } from './redaction-commands.js';
 export { REDACTED } from './redaction-command-patterns.js';
 export {
@@ -21,6 +22,7 @@ export {
   redactLdapPasswordFlag,
   redactBasicAuthUser,
   redactImpacketPositionalAuth,
+  isFlagCredentialTool,
 } from './redaction-commands.js';
 
 // Defense-in-depth bounds for the redactor itself (issue #386, ARCH-386-01).
@@ -72,75 +74,64 @@ export function experimentNoRedactActive(env: NodeJS.ProcessEnv = process.env): 
   return TRUTHY.has(raw.trim().toLowerCase());
 }
 
-// `pass` subsumes password/passwd/passphrase; `session` covers replayable
-// session identifiers (Wazuh session_id, etc.). False-positive matches on
-// unrelated tokens like `passport` are an acceptable cost — the ADR-012
-// guardrail prefers over-redaction over leak.
-const SENSITIVE_TOKENS: readonly string[] = [
-  'pass',
-  'secret',
-  'token',
-  'credential', // also matches "credentials"
-  'authorization',
-  'cookie',
-  'jwt',
-  'bearer',
-  'api_key',
-  'apikey',
-  'key', // broad; carved out by SAFE_KEY_NAMES below
-  'session',
-  // Compose's service fingerprint includes resolved environment credentials.
-  'com.docker.compose.config-hash',
-];
-
-// Tightened to names that are unambiguously paths/files: bare `ssh_key`
-// could mean the private key material itself, so it is intentionally NOT
-// in the allowlist.
-const SAFE_KEY_NAMES: ReadonlySet<string> = new Set([
-  'key_path',
-  'key_file',
-  'keypath',
-  'keyfile',
-  'ssh_key_path',
-  'ssh_keyfile',
-  'ssh_key_file',
-  'public_key',
-  'publickey',
-]);
+// `redaction_rules.json` holds the key rules. A key is sensitive when its
+// lower-case name contains a sensitive token and is not an exact safe name.
+// A false positive such as `passport` is an acceptable cost: the ADR-012
+// guardrail prefers over-redaction over leak. Mirrors `redaction.py`.
+const KEYS = RULES.keyRules;
 
 function isSensitiveKey(name: string): boolean {
   const lower = name.toLowerCase();
-  if (SAFE_KEY_NAMES.has(lower)) return false;
-  return SENSITIVE_TOKENS.some((token) => lower.includes(token));
+  if (KEYS.safeNames.has(lower)) return false;
+  return KEYS.sensitiveTokens.some((token) => lower.includes(token));
 }
 
 function publicCount(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function safeCountDefault(value: unknown): boolean {
-  if (value === undefined) return true;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const item = value as Record<string, unknown>;
-  return item.kind === 'literal' && publicCount(item.value);
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function safeModelCount(name: string, value: unknown): boolean {
-  if (['input_tokens_complete', 'output_tokens_complete'].includes(name)) return typeof value === 'boolean';
-  if (!["max_output_tokens", "max_tokens", "max_completion_tokens", "input_tokens", "output_tokens", "prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens", "cached_tokens", "known_input_tokens_subtotal", "known_output_tokens_subtotal", "effective_token_limit"].includes(name)) return false;
-  if (value === null || publicCount(value)) return true;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const item = value as Record<string, unknown>;
-  const allowed = new Set(['target_id', 'value_type', 'allowed_value_kinds', 'sensitivity', 'aliases', 'default']);
-  return Object.keys(item).every((key) => allowed.has(key))
+function safeCountDefault(value: unknown): boolean {
+  if (value === undefined) return true;
+  return isPlainRecord(value) && value.kind === 'literal' && publicCount(value.value);
+}
+
+const COUNT_DECLARATION_MEMBERS = new Set(['target_id', 'value_type', 'allowed_value_kinds', 'sensitivity', 'aliases', 'default']);
+
+/** Recognize the closed native integer declaration shape. */
+function countDeclaration(name: string, item: Record<string, unknown>): boolean {
+  return Object.keys(item).every((key) => COUNT_DECLARATION_MEMBERS.has(key))
     && item.target_id === name && item.value_type === 'integer'
     && Array.isArray(item.allowed_value_kinds) && item.allowed_value_kinds.length === 1 && item.allowed_value_kinds[0] === 'literal'
     && ['public', 'internal'].includes(item.sensitivity as string)
     && safeCountDefault(item.default);
 }
 
+/** Recognize a closed per-call usage record of public counts, such as OpenCode's. */
+function usageRecord(value: unknown): boolean {
+  const rule = KEYS.usageRecord;
+  if (!isPlainRecord(value)) return false;
+  const members = Object.entries(value);
+  if (!members.every(([key]) => rule.counts.has(key) || key === rule.cacheMember)) return false;
+  const cache = Object.hasOwn(value, rule.cacheMember) ? value[rule.cacheMember] : {};
+  return members.every(([key, count]) => key === rule.cacheMember || publicCount(count))
+    && isPlainRecord(cache)
+    && Object.entries(cache).every(([key, count]) => rule.cacheCounts.has(key) && publicCount(count));
+}
+
+function safeModelCount(name: string, value: unknown): boolean {
+  if (KEYS.completeFlagNames.has(name)) return typeof value === 'boolean';
+  if (KEYS.usageRecord.names.has(name)) return usageRecord(value);
+  if (!KEYS.countNames.has(name)) return false;
+  if (value === null || publicCount(value)) return true;
+  return isPlainRecord(value) && countDeclaration(name, value);
+}
+
 function safeAuthorizationScope(name: string, value: unknown): boolean {
-  return name.toLowerCase() === 'authorization_scope'
+  return KEYS.labelListNames.has(name.toLowerCase())
     && Array.isArray(value) && value.every((label) => typeof label === 'string');
 }
 

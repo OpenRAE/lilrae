@@ -347,6 +347,16 @@ export function redactImpacketPositionalAuth(command: string, context = ''): str
   return segmentAwareReplace(command, RULES.positionalTargetScope, POSITIONAL_PASSES, context);
 }
 
+/**
+ * Return whether `tool` is in the tool scope of the rule for `flag`, so the
+ * redactor masks that flag's value in a segment of the tool. Other parsers of
+ * command lines use it to treat the value as a secret in the same places.
+ */
+export function isFlagCredentialTool(flag: string, tool: string): boolean {
+  const rule = RULES.ruleByFlag.get(flag);
+  return rule !== undefined && tool !== '' && segmentHits(tool, rule.scope);
+}
+
 /** Return the names of the rules whose scope the argv leading token names. */
 export function argvScope(leading: string): ReadonlySet<string> {
   if (!leading) return new Set();

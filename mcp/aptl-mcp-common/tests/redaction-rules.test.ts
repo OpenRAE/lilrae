@@ -26,12 +26,24 @@ interface FlagRuleDocument {
   keep: string;
 }
 
+interface UsageRecordDocument {
+  names: string[];
+  counts: string[];
+  cache_member: string;
+  cache_counts: string[];
+}
+
 interface RuleDocument {
   format?: string;
   extra?: boolean;
   tool_groups: Record<string, { names: string[]; prefixes: string[] }>;
   flag_rules: FlagRuleDocument[];
   positional_target_scope: string[];
+  key_rules: {
+    sensitive_tokens: string[];
+    safe_names: string[];
+    usage_record: UsageRecordDocument;
+  };
 }
 
 function mutated(change: (document: RuleDocument) => void): string {
@@ -77,6 +89,11 @@ describe('redaction rule file (issue #1512)', () => {
     ['keep not a string', (d) => Object.assign(d.flag_rules[0], { keep: 1 })],
     ['tool groups not an object', (d) => Object.assign(d, { tool_groups: [] })],
     ['no flag rules', (d) => (d.flag_rules = [])],
+    ['missing key rules', (d) => delete (d as Partial<RuleDocument>).key_rules],
+    ['no sensitive tokens', (d) => (d.key_rules.sensitive_tokens = [])],
+    ['key name case', (d) => (d.key_rules.safe_names = ['Key_Path'])],
+    ['usage cache member is a count', (d) => (d.key_rules.usage_record.cache_member = 'input')],
+    ['usage missing names', (d) => delete (d.key_rules.usage_record as Partial<UsageRecordDocument>).names],
   ];
 
   for (const [name, change] of invalid) {

@@ -26,6 +26,14 @@ def _mutated(change) -> bytes:
     return _encode(document)
 
 
+def test_packaged_key_rules_hold_the_classification_tables():
+    keys = parse_rules(_SOURCE).key_rules
+    assert "passed" in keys.safe_names
+    assert "key" in keys.sensitive_tokens
+    assert keys.usage_record.names == frozenset({"tokens"})
+    assert keys.usage_record.cache_member not in keys.usage_record.counts
+
+
 def test_packaged_rule_file_compiles_every_rule():
     rules = parse_rules(_SOURCE)
     assert [rule.name for rule in rules.flag_rules] == [
@@ -68,6 +76,14 @@ def test_rule_file_is_canonical_json_without_duplicate_keys():
         pytest.param(lambda d: d["flag_rules"][0].update(keep=1), id="keep-not-a-string"),
         pytest.param(lambda d: d.update(tool_groups=[]), id="tool-groups-not-an-object"),
         pytest.param(lambda d: d.update(flag_rules=[]), id="no-flag-rules"),
+        pytest.param(lambda d: d.pop("key_rules"), id="missing-key-rules"),
+        pytest.param(lambda d: d["key_rules"].update(sensitive_tokens=[]), id="no-sensitive-tokens"),
+        pytest.param(lambda d: d["key_rules"].update(safe_names=["Key_Path"]), id="key-name-case"),
+        pytest.param(
+            lambda d: d["key_rules"]["usage_record"].update(cache_member="input"),
+            id="usage-cache-member-is-a-count",
+        ),
+        pytest.param(lambda d: d["key_rules"]["usage_record"].pop("names"), id="usage-missing-names"),
     ],
 )
 def test_invalid_rule_file_fails_with_fixed_message(change):

@@ -25,6 +25,7 @@ from ._redaction_patterns import (
     redact_key_value,
     redact_pem_blocks,
 )
+from ._redaction_rules import RULES
 from ._redaction_shell import argv_flag_value_masked, argv_scope, redact_command_flags
 
 # Defense-in-depth bounds for the redactor itself (issue #386, ARCH-386-01).
@@ -76,58 +77,20 @@ def experiment_no_redact_active() -> bool:
     return os.environ.get(_EXPERIMENT_NO_REDACT_ENV, "").strip().lower() in _TRUTHY
 
 
-# Substring tokens that mark a key as carrying credential material. Match
-# is case-insensitive substring against the *full key name* so a field like
-# ``ssl_authorization_header`` is also caught. ``pass`` subsumes
-# ``password``/``passwd``/``passphrase``; ``session`` covers replayable
-# session identifiers (Wazuh session_id, etc.). False-positive matches on
-# unrelated tokens like ``passport`` are an acceptable cost — the ADR-012
-# guardrail prefers over-redaction over leak.
-_SENSITIVE_TOKENS: tuple[str, ...] = (
-    "pass",
-    "secret",
-    "token",
-    "credential",  # also matches "credentials"
-    "authorization",
-    "cookie",
-    "jwt",
-    "bearer",
-    "api_key",
-    "apikey",
-    "key",  # broad — see allowlist below
-    "session",
-    # Compose's service fingerprint includes resolved environment credentials.
-    "com.docker.compose.config-hash",
-)
-
-# Field names that look sensitive (contain "key") but legitimately hold a
-# path or other public reference, not key material. Tightened to names
-# that are unambiguously paths/files: bare ``ssh_key`` could mean the
-# private key material itself, so it is intentionally NOT in the
-# allowlist.
-_SAFE_KEY_NAMES: frozenset[str] = frozenset(
-    {
-        "key_path",
-        "key_file",
-        "keypath",
-        "keyfile",
-        "ssh_key_path",
-        "ssh_keyfile",
-        "ssh_key_file",
-        "public_key",
-        "publickey",
-        # Boolean validation/qualification outcome. The exact-name allowlist
-        # does not exempt compound credential keys containing ``pass``.
-        "passed",
-    }
-)
+# ``redaction_rules.json`` holds the key rules. A key is sensitive when its
+# lower-case name contains a sensitive token, so ``ssl_authorization_header``
+# is caught, and is not an exact safe name. A false positive such as
+# ``passport`` is an acceptable cost: the ADR-012 guardrail prefers
+# over-redaction over leak.
+_KEYS = RULES.key_rules
 
 
 def _is_sensitive_key(name: str) -> bool:
+    """Classify a mapping key by the shared key rules."""
     lower = name.lower()
-    if lower in _SAFE_KEY_NAMES:
+    if lower in _KEYS.safe_names:
         return False
-    return any(token in lower for token in _SENSITIVE_TOKENS)
+    return any(token in lower for token in _KEYS.sensitive_tokens)
 
 
 def is_sensitive_key(key: str) -> bool:
@@ -136,8 +99,7 @@ def is_sensitive_key(key: str) -> bool:
     apply the value-aware exceptions for public model counts or scope labels.
 
     This is a thin public wrapper around the exact same
-    ``_is_sensitive_key``/``_SENSITIVE_TOKENS``/``_SAFE_KEY_NAMES`` table
-    :func:`redact` uses internally for dict keys — ADR-047 "Secret
+    ``_is_sensitive_key`` key rules that :func:`redact` uses for dict keys — ADR-047 "Secret
     handling" requires reusing this classification (e.g. to validate an
     experiment parameter *name* before it is ever used to build a plan)
     rather than copying the token table into a second checker. Keep
@@ -181,46 +143,27 @@ def _count_declaration(name: str, value: dict[str, object]) -> bool:
     )
 
 
-#: OpenCode's per-call usage record: integer counts, with cache read and write counts.
-_OPENCODE_USAGE_COUNTS = frozenset({"input", "output", "reasoning", "total"})
-
-
-def _opencode_usage(value: object) -> bool:
-    """Recognize OpenCode's closed per-call ``tokens`` record of public counts."""
-    if not isinstance(value, dict) or not set(value) <= _OPENCODE_USAGE_COUNTS | {"cache"}:
+def _usage_record(value: object) -> bool:
+    """Recognize a closed per-call usage record of public counts, such as OpenCode's."""
+    rule = _KEYS.usage_record
+    if not isinstance(value, dict) or not set(value) <= rule.counts | {rule.cache_member}:
         return False
-    cache = value.get("cache", {})
+    cache = value.get(rule.cache_member, {})
     return (
-        all(_public_count(value[key]) for key in value if key != "cache")
+        all(_public_count(value[key]) for key in value if key != rule.cache_member)
         and isinstance(cache, dict)
-        and set(cache) <= {"read", "write"}
+        and set(cache) <= rule.cache_counts
         and all(_public_count(count) for count in cache.values())
     )
 
 
 def _safe_model_count(name: str, value: object) -> bool:
     """Preserve only typed public counts and closed integer target declarations."""
-    if name in {"input_tokens_complete", "output_tokens_complete"}:
+    if name in _KEYS.complete_flag_names:
         return type(value) is bool
-    if name == "tokens":
-        return _opencode_usage(value)
-    return name in {
-        "prompt_tokens",
-        "output_tokens",
-        "completion_tokens",
-        "max_tokens",
-        "cache_write_tokens",
-        "effective_token_limit",
-        "reasoning_tokens",
-        "input_tokens",
-        "total_tokens",
-        "cache_read_tokens",
-        "cached_tokens",
-        "max_completion_tokens",
-        "known_output_tokens_subtotal",
-        "known_input_tokens_subtotal",
-        "max_output_tokens",
-    } and (
+    if name in _KEYS.usage_record.names:
+        return _usage_record(value)
+    return name in _KEYS.count_names and (
         value is None
         or _public_count(value)
         or isinstance(value, dict)
@@ -474,7 +417,7 @@ def _redact(value: object, depth: int) -> object:
 def _safe_authorization_scope(name: str, value: object) -> bool:
     """Recognize permission labels; their values still receive inline masking."""
     return (
-        name.lower() == "authorization_scope"
+        name.lower() in _KEYS.label_list_names
         and isinstance(value, (list, tuple))
         and all(isinstance(label, str) for label in value)
     )

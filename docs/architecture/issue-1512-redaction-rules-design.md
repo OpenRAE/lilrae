@@ -3,7 +3,7 @@
 Reader purpose: Explanation.
 
 This design describes how the Python and TypeScript redactors apply the
-command-line flag rules from one rule file.
+command-line flag rules and the mapping-key rules from one rule file.
 [ADR-029](../adrs/adr-029-control-plane-secret-handling.md) owns the
 secret-handling boundary.
 [ADR-012](../adrs/adr-012-opentelemetry-integration.md) owns the
@@ -19,6 +19,8 @@ the module and import rules.
 | Each language has five redactor functions with nested replacement factories. | `_redaction_shell.py` and `redaction-commands.ts` at `72523bc9`. |
 | Each language has a separate argv rule table that repeats the flag decisions. | `redaction.py` `_ARGV_SHORT_FLAG_RULES` and `ARGV_SHORT_FLAG_RULES`. |
 | Each language has its own copy of the tool lists. | The same pattern modules. |
+| The mapping-key rules differ. Python keeps a `passed` key and an OpenCode `tokens` usage record; TypeScript masks both. | `redaction.py` and `redaction.ts` at `72523bc9`. |
+| The mcp-red extractor has a third copy of the `-p` password tools. It does not list `wfuzz`, and it matches case-sensitively. | `mcp/mcp-red/src/extractor.ts` at `72523bc9`. |
 | The Python wheel ships package data under `src/aptl`. | `[tool.hatch.build.targets.wheel]` in `pyproject.toml`; `core/mcp_policy.py` loads `participant_mcp_policy.json` with `importlib.resources`. |
 | The npm package ships only `build/`. MCP servers install it through `file:`. | `mcp/aptl-mcp-common/package.json`. |
 | The materialized lab and the checkout both contain `src` and `mcp`. | `ASSET_ROOTS` in `src/aptl/_asset_manifest.py`. |
@@ -35,7 +37,9 @@ the module and import rules.
 | `src/aptl/utils/_redaction_segments.py` | Quote-aware shell segments and the ordered, segment-scoped substitutions. |
 | `mcp/aptl-mcp-common/build/redaction_rules.json` | A build copy of the rule source. `npm run build` writes it. |
 | `mcp/aptl-mcp-common/src/redaction-rules.ts` | Reads the build copy, validates it, and compiles the TypeScript patterns. |
-| `mcp/aptl-mcp-common/src/redaction-commands.ts` | The TypeScript engine, with the same responsibilities as the Python engine. |
+| `mcp/aptl-mcp-common/src/redaction-commands.ts` | The TypeScript engine, with the same responsibilities as the Python engine. It also answers `isFlagCredentialTool` for other command-line parsers. |
+| `src/aptl/utils/redaction.py`, `mcp/aptl-mcp-common/src/redaction.ts` | Classify mapping keys with the key rules. |
+| `mcp/mcp-red/src/extractor.ts` | Treats a `-p` value as a password where the `-p` rule scope includes the tool. |
 
 ### Rule data
 
@@ -49,6 +53,12 @@ the module and import rules.
 | `flag_rules[].unscoped_flags` | Spellings that are a credential context in every segment. |
 | `flag_rules[].keep` | The closed keep condition: `outside_scope`, `port_outside_scope`, or `non_pair_or_outside_scope`. |
 | `positional_target_scope` | The tool groups for the `user:password@host` target matcher. |
+| `key_rules.sensitive_tokens` | A key is sensitive when its lower-case name contains one of these tokens. |
+| `key_rules.safe_names` | Exact lower-case key names that are not sensitive, such as paths. `ssh_key` is not one, because it can hold key material. |
+| `key_rules.count_names` | Keys that keep a public count, `null`, or a closed integer declaration. |
+| `key_rules.complete_flag_names` | Keys that keep a boolean. |
+| `key_rules.usage_record` | Keys that keep a closed usage record of public counts, with its count members and its cache member. |
+| `key_rules.label_list_names` | Keys that keep a list of strings; each string still receives inline masking. |
 
 The public TypeScript exports `redactShortPasswordFlag`, `redactNtlmHashFlag`,
 `redactLdapPasswordFlag`, and `redactBasicAuthUser` use the rules
@@ -82,7 +92,13 @@ Decisions:
    dependencies. The loader validates with `json` and explicit checks, not
    Pydantic. ADR-064 prefers Pydantic at a boundary; this closure cannot
    import it. The TypeScript loader uses zod, a package dependency.
-6. **Keep the existing scanners.** The quote-state segment scanner keeps the
+6. **Python is the reference for the key rules.** The TypeScript redactor
+   now keeps `passed` and a usage record, as the Python redactor does. This
+   changes MCP output for those two keys only.
+7. **One `-p` scope for the extractor.** The mcp-red extractor asks
+   `isFlagCredentialTool("-p", tool)`. It now consumes the `-p` value of
+   `wfuzz` and matches tool names case-insensitively, as the redactor does.
+8. **Keep the existing scanners.** The quote-state segment scanner keeps the
    original positions. The positional target matcher stays linear. A
    tokenizer such as `shlex` loses the positions.
 
@@ -105,7 +121,7 @@ and exports, and the availability of the redactor.
 
 | Threat | Boundary | Control | Verification |
 | --- | --- | --- | --- |
-| A refactor changes what is masked. | Source to redactor output | Each engine builds the earlier patterns in the earlier order. The earlier expected outputs stay unchanged. | `tests/test_redaction.py`, `redaction.test.ts`, the shared parity corpus, and the fuzz tests. |
+| A refactor changes what is masked. | Source to redactor output | Each engine builds the earlier patterns in the earlier order. The earlier expected outputs stay unchanged. New tests pin the two TypeScript key changes. | `tests/test_redaction.py`, `redaction.test.ts`, the shared parity corpus, and the fuzz tests. |
 | The two languages drift. | Python to TypeScript | Both engines read the same rule file. The TypeScript test compares the build copy with the source. | `redaction.test.ts`; both parity tests. |
 | A bad rule edit turns off redaction. | Repository to redactor | Closed schema, closed keep conditions, reference and uniqueness checks. A failure stops import. | Rule validation tests in both languages. |
 | A slow regex blocks the redactor. | Hostile text to redactor | The value fragments and the 64 KiB scan windows do not change. Tool and flag names are escaped. The depth cap stays 100. | Bounds and fuzz tests. |

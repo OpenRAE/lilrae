@@ -13,9 +13,9 @@ helper:
   swapped a bounded character class for a nested quantifier.
 - Dict keys whose lowercase form contains a sensitive token (and are
   not in the safe-allowlist) must have their values replaced with
-  ``REDACTED``. The pre-/post-images for that property come from
-  ``aptl.utils.redaction`` directly so the test follows the helper if
-  the token set changes.
+  ``REDACTED``. The pre-/post-images for that property come from the
+  shared key rules in ``redaction_rules.json``, so the test follows the
+  rules if the token set changes.
 
 Run with ``pytest -m fuzz tests/test_redaction_fuzz.py``.
 """
@@ -26,7 +26,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from aptl.utils import redaction
+from aptl.utils._redaction_rules import RULES
 from aptl.utils.redaction import REDACTED, redact
 
 pytestmark = pytest.mark.fuzz
@@ -91,8 +91,8 @@ def _assert_redacted_shape(value):
 # Hypothesis explores compound keys (``my_password_field``,
 # ``access_token``, ``customer_secret_v2``) rather than just the literal
 # token.
-_SAFE_KEY_NAMES = redaction._SAFE_KEY_NAMES
-_SENSITIVE_TOKENS = redaction._SENSITIVE_TOKENS
+_SAFE_KEY_NAMES = RULES.key_rules.safe_names
+_SENSITIVE_TOKENS = RULES.key_rules.sensitive_tokens
 
 
 @st.composite

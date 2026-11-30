@@ -102,7 +102,7 @@ artifact. Extend the canonical helper first when it cannot express a required cl
 - **Serialization redaction:** Python artifacts use
   `src/aptl/utils/redaction.py`; MCP/TypeScript artifacts use
   `mcp/aptl-mcp-common/src/redaction.ts`. The helpers must stay shape-aligned.
-  Both read the command-line flag rules from
+  Both read the command-line flag rules and the mapping-key rules from
   `src/aptl/utils/redaction_rules.json`.
 - **RAES evidence capture:** the strongest protection excludes operator keys from Compose mounts. A key that never reaches the target cannot enter its capture. SEC #417 applies this directly: the targets mount only
   public keys plus a dedicated scenario pivot key, and the operator control-plane
@@ -148,7 +148,10 @@ the tool scope, the attached spellings, and a closed keep condition. Each
 engine builds its own patterns from the rule and keeps its earlier match order
 and output. The shell segment scanner, the argument-list adapters, and the
 positional target matcher keep their owners. The argument-list adapters use
-the same rule decisions as the shell passes.
+the same rule decisions as the shell passes. The file also holds the
+mapping-key rules, so both redactors classify keys the same way. Other
+command-line parsers, such as the mcp-red extractor, use the flag rule scopes
+through `isFlagCredentialTool`.
 
 The Python package reads the file with `importlib.resources`. `npm run build`
 copies it into the `aptl-mcp-common` build output, which the installed and

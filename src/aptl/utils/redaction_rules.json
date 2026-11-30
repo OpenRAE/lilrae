@@ -89,5 +89,32 @@
       "keep": "non_pair_or_outside_scope"
     }
   ],
-  "positional_target_scope": ["impacket"]
+  "positional_target_scope": ["impacket"],
+  "key_rules": {
+    "sensitive_tokens": [
+      "pass", "secret", "token", "credential", "authorization", "cookie",
+      "jwt", "bearer", "api_key", "apikey", "key", "session",
+      "com.docker.compose.config-hash"
+    ],
+    "safe_names": [
+      "key_path", "key_file", "keypath", "keyfile",
+      "ssh_key_path", "ssh_keyfile", "ssh_key_file",
+      "public_key", "publickey", "passed"
+    ],
+    "count_names": [
+      "prompt_tokens", "output_tokens", "completion_tokens", "max_tokens",
+      "cache_write_tokens", "effective_token_limit", "reasoning_tokens",
+      "input_tokens", "total_tokens", "cache_read_tokens", "cached_tokens",
+      "max_completion_tokens", "known_output_tokens_subtotal",
+      "known_input_tokens_subtotal", "max_output_tokens"
+    ],
+    "complete_flag_names": ["input_tokens_complete", "output_tokens_complete"],
+    "usage_record": {
+      "names": ["tokens"],
+      "counts": ["input", "output", "reasoning", "total"],
+      "cache_member": "cache",
+      "cache_counts": ["read", "write"]
+    },
+    "label_list_names": ["authorization_scope"]
+  }
 }

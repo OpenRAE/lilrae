@@ -1,7 +1,7 @@
-"""Load, validate, and compile the shared command-line flag rules.
+"""Load, validate, and compile the shared redaction rules.
 
 ``redaction_rules.json`` is the one rule source for the Python and TypeScript
-redactors. Each language validates it and builds its own patterns from it.
+redactors: the command-line flag rules and the mapping-key rules. Each language validates it and builds its own patterns from it.
 Mirror a change to the schema or the pattern shapes in ``redaction-rules.ts``.
 
 The redaction import closure uses only the standard library: the installed
@@ -26,14 +26,29 @@ RULES_FORMAT = "lilrae.redaction-rules/v1"
 
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 _TOOL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
+# Lower-case key text: a token, a full key name, or a record member.
+_KEY_TEXT = _TOOL_NAME
 _FLAG = re.compile(r"--?[A-Za-z][A-Za-z0-9-]*")
-_FILE_KEYS = frozenset({"format", "tool_groups", "flag_rules", "positional_target_scope"})
+_FILE_KEYS = frozenset(
+    {"format", "tool_groups", "flag_rules", "positional_target_scope", "key_rules"}
+)
+_KEY_RULE_KEYS = frozenset(
+    {
+        "sensitive_tokens",
+        "safe_names",
+        "count_names",
+        "complete_flag_names",
+        "usage_record",
+        "label_list_names",
+    }
+)
+_USAGE_KEYS = frozenset({"names", "counts", "cache_member", "cache_counts"})
 _GROUP_KEYS = frozenset({"names", "prefixes"})
 _RULE_KEYS = frozenset({"name", "flags", "attached_flags", "scope", "unscoped_flags", "keep"})
 
 
 class RedactionRulesError(RuntimeError):
-    """The flag rule file is missing or invalid; redaction cannot start."""
+    """The rule file is missing or invalid; redaction cannot start."""
 
 
 class KeepCondition(StrEnum):
@@ -65,12 +80,35 @@ class FlagRuleSpec:
 
 
 @dataclass(frozen=True)
+class UsageRecordRule:
+    """A per-call usage record of public counts, kept under its key names."""
+
+    names: frozenset[str]
+    counts: frozenset[str]
+    cache_member: str
+    cache_counts: frozenset[str]
+
+
+@dataclass(frozen=True)
+class KeyRules:
+    """Mapping-key classification: which keys hold secrets, and exceptions."""
+
+    sensitive_tokens: tuple[str, ...]
+    safe_names: frozenset[str]
+    count_names: frozenset[str]
+    complete_flag_names: frozenset[str]
+    usage_record: UsageRecordRule
+    label_list_names: frozenset[str]
+
+
+@dataclass(frozen=True)
 class RuleFileSpec:
     """The validated rule file document."""
 
     tool_groups: Mapping[str, ToolGroupSpec]
     flag_rules: tuple[FlagRuleSpec, ...]
     positional_target_scope: tuple[str, ...]
+    key_rules: KeyRules
 
 
 def _closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -99,10 +137,10 @@ def _strings(value: object, pattern: re.Pattern[str], min_length: int = 0) -> tu
     return tuple(value)
 
 
-def _name(value: object) -> str:
-    """Return a rule or tool group name."""
-    if not isinstance(value, str) or not _NAME.fullmatch(value):
-        raise ValueError("a rule or group name is invalid")
+def _text(value: object, pattern: re.Pattern[str]) -> str:
+    """Return a JSON string that matches ``pattern``."""
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ValueError("a string is missing or invalid")
     return value
 
 
@@ -125,7 +163,7 @@ def _flag_rule(value: object) -> FlagRuleSpec:
     if not isinstance(keep, str):
         raise ValueError("a rule has an invalid keep condition")
     rule = FlagRuleSpec(
-        name=_name(members["name"]),
+        name=_text(members["name"], _NAME),
         flags=_strings(members["flags"], _FLAG, min_length=1),
         attached_flags=_strings(members["attached_flags"], _FLAG),
         scope=_strings(members["scope"], _NAME, min_length=1),
@@ -140,6 +178,34 @@ def _flag_rule(value: object) -> FlagRuleSpec:
     return rule
 
 
+def _usage_record(value: object) -> UsageRecordRule:
+    """Validate the usage record rule; the cache member is not a count."""
+    members = _members(value, _USAGE_KEYS)
+    cache_member = _text(members["cache_member"], _KEY_TEXT)
+    record = UsageRecordRule(
+        names=frozenset(_strings(members["names"], _KEY_TEXT)),
+        counts=frozenset(_strings(members["counts"], _KEY_TEXT)),
+        cache_member=cache_member,
+        cache_counts=frozenset(_strings(members["cache_counts"], _KEY_TEXT)),
+    )
+    if cache_member in record.counts:
+        raise ValueError("the usage cache member is also a count")
+    return record
+
+
+def _key_rules(value: object) -> KeyRules:
+    """Validate the mapping-key classification rules."""
+    members = _members(value, _KEY_RULE_KEYS)
+    return KeyRules(
+        sensitive_tokens=_strings(members["sensitive_tokens"], _KEY_TEXT, min_length=1),
+        safe_names=frozenset(_strings(members["safe_names"], _KEY_TEXT)),
+        count_names=frozenset(_strings(members["count_names"], _KEY_TEXT)),
+        complete_flag_names=frozenset(_strings(members["complete_flag_names"], _KEY_TEXT)),
+        usage_record=_usage_record(members["usage_record"]),
+        label_list_names=frozenset(_strings(members["label_list_names"], _KEY_TEXT)),
+    )
+
+
 def _rule_file(value: object) -> RuleFileSpec:
     """Validate the document; scopes name known groups, names and flags are unique."""
     members = _members(value, _FILE_KEYS)
@@ -147,9 +213,10 @@ def _rule_file(value: object) -> RuleFileSpec:
     if members["format"] != RULES_FORMAT or not isinstance(groups, dict):
         raise ValueError("unsupported rule file format")
     spec = RuleFileSpec(
-        tool_groups={_name(name): _tool_group(group) for name, group in groups.items()},
+        tool_groups={_text(name, _NAME): _tool_group(group) for name, group in groups.items()},
         flag_rules=tuple(_flag_rule(rule) for rule in _list(members["flag_rules"])),
         positional_target_scope=_strings(members["positional_target_scope"], _NAME, min_length=1),
+        key_rules=_key_rules(members["key_rules"]),
     )
     scopes = (spec.positional_target_scope, *(rule.scope for rule in spec.flag_rules))
     if any(group not in spec.tool_groups for scope in scopes for group in scope):
@@ -195,6 +262,7 @@ class RedactionRules:
     rule_by_flag: Mapping[str, FlagRule]
     positional_target_scope: tuple[re.Pattern[str], ...]
     any_tool: tuple[re.Pattern[str], ...]
+    key_rules: KeyRules
 
 
 def _alternation(literals: Iterable[str]) -> str:
@@ -247,6 +315,7 @@ def compile_rules(spec: RuleFileSpec) -> RedactionRules:
         },
         positional_target_scope=tuple(groups[group] for group in spec.positional_target_scope),
         any_tool=tuple(groups.values()),
+        key_rules=spec.key_rules,
     )
 
 

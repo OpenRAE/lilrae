@@ -95,6 +95,25 @@ describe('redact - sensitive scalars', () => {
   });
 });
 
+describe('redact - per-call usage record', () => {
+  const usage = { input: 1200, output: 85, reasoning: 40, total: 1325, cache: { read: 900, write: 0 } };
+
+  it('keeps an OpenCode per-call token usage record, as the Python redactor does', () => {
+    expect(redact({ tokens: usage })).toEqual({ tokens: usage });
+  });
+
+  it.each([
+    ['a credential string', 'ghp_private-credential'],
+    ['an extra credential member', { ...usage, api_key: 'private-credential' }],
+    ['a non-count cache member', { ...usage, cache: { read: 'private-credential' } }],
+    ['a null cache', { ...usage, cache: null }],
+    ['a negative count', { input: -1 }],
+    ['a boolean count', { input: true }],
+  ])('redacts any other tokens value: %s', (_name, value) => {
+    expect(redact({ tokens: value })).toEqual({ tokens: REDACTED });
+  });
+});
+
 describe('redact - safe-key allowlist', () => {
   it.each([
     'key_path',
@@ -105,6 +124,7 @@ describe('redact - safe-key allowlist', () => {
     'ssh_keyfile',
     'public_key',
     'publickey',
+    'passed',
   ])('does not redact path-like key name: %s', (key) => {
     const out = redact({ [key]: '~/.ssh/aptl_lab_key' });
     expect(out).toEqual({ [key]: '~/.ssh/aptl_lab_key' });

@@ -1,8 +1,9 @@
 /**
- * Load, validate, and compile the shared command-line flag rules.
+ * Load, validate, and compile the shared redaction rules.
  *
  * `src/aptl/utils/redaction_rules.json` is the one rule source for the
- * Python and TypeScript redactors. Each language validates it and builds its
+ * Python and TypeScript redactors: the command-line flag rules and the
+ * mapping-key rules. Each language validates it and builds its
  * own patterns from it. Mirror a change to the schema or the pattern shapes
  * in `src/aptl/utils/_redaction_rules.py`.
  */
@@ -18,7 +19,7 @@ export const RULES_URL = new URL('../build/redaction_rules.json', import.meta.ur
 
 const INVALID_MESSAGE = 'redaction rule file is invalid';
 
-/** The flag rule file is missing or invalid; redaction cannot start. */
+/** The rule file is missing or invalid; redaction cannot start. */
 export class RedactionRulesError extends Error {
   override name = 'RedactionRulesError';
 }
@@ -51,6 +52,29 @@ const flagRuleSpec = z
 
 type FlagRuleSpec = z.infer<typeof flagRuleSpec>;
 
+// Lower-case key text: a token, a full key name, or a record member.
+const keyText = toolName;
+
+const usageRecordSpec = z
+  .strictObject({
+    names: z.array(keyText),
+    counts: z.array(keyText),
+    cache_member: keyText,
+    cache_counts: z.array(keyText),
+  })
+  .refine((record) => !record.counts.includes(record.cache_member), 'the usage cache member is also a count');
+
+const keyRulesSpec = z.strictObject({
+  sensitive_tokens: z.array(keyText).min(1),
+  safe_names: z.array(keyText),
+  count_names: z.array(keyText),
+  complete_flag_names: z.array(keyText),
+  usage_record: usageRecordSpec,
+  label_list_names: z.array(keyText),
+});
+
+type KeyRulesSpec = z.infer<typeof keyRulesSpec>;
+
 function hasUnique(values: readonly string[]): boolean {
   return new Set(values).size === values.length;
 }
@@ -61,6 +85,7 @@ const ruleFileSpec = z
     tool_groups: z.record(ruleName, toolGroupSpec),
     flag_rules: z.array(flagRuleSpec).min(1),
     positional_target_scope: z.array(ruleName).min(1),
+    key_rules: keyRulesSpec,
   })
   .refine(
     (spec) =>
@@ -94,12 +119,47 @@ export interface FlagRule {
   passes: readonly FlagPass[];
 }
 
+/** A per-call usage record of public counts, kept under its key names. */
+export interface UsageRecordRule {
+  names: ReadonlySet<string>;
+  counts: ReadonlySet<string>;
+  cacheMember: string;
+  cacheCounts: ReadonlySet<string>;
+}
+
+/** Mapping-key classification: which keys hold secrets, and exceptions. */
+export interface KeyRules {
+  sensitiveTokens: readonly string[];
+  safeNames: ReadonlySet<string>;
+  countNames: ReadonlySet<string>;
+  completeFlagNames: ReadonlySet<string>;
+  usageRecord: UsageRecordRule;
+  labelListNames: ReadonlySet<string>;
+}
+
 /** The compiled rule file. */
 export interface RedactionRules {
   flagRules: readonly FlagRule[];
   ruleByFlag: ReadonlyMap<string, FlagRule>;
   positionalTargetScope: readonly RegExp[];
   anyTool: readonly RegExp[];
+  keyRules: KeyRules;
+}
+
+function keyRules(spec: KeyRulesSpec): KeyRules {
+  return {
+    sensitiveTokens: spec.sensitive_tokens,
+    safeNames: new Set(spec.safe_names),
+    countNames: new Set(spec.count_names),
+    completeFlagNames: new Set(spec.complete_flag_names),
+    usageRecord: {
+      names: new Set(spec.usage_record.names),
+      counts: new Set(spec.usage_record.counts),
+      cacheMember: spec.usage_record.cache_member,
+      cacheCounts: new Set(spec.usage_record.cache_counts),
+    },
+    labelListNames: new Set(spec.label_list_names),
+  };
 }
 
 /** Node 22 has no `RegExp.escape`; escape every regex syntax character. */
@@ -153,6 +213,7 @@ export function compileRules(spec: RuleFileSpec): RedactionRules {
     ruleByFlag,
     positionalTargetScope: scopeOf(spec.positional_target_scope),
     anyTool: [...groups.values()],
+    keyRules: keyRules(spec.key_rules),
   };
 }
 
