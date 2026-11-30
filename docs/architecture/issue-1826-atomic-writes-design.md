@@ -133,8 +133,17 @@ sequenceDiagram
 - The credential writer checked that its temporary path resolved inside the parent. Exclusive creation in the checked parent now gives that protection.
 - When a freshly written SOC CA file keeps the wrong mode, the reported phase is `atomic_write`. It was `enforce_mode`.
 
+## Lock defects fixed in this change
+
+The preflight found two lock defects. This change fixes both.
+
+| Defect | Fix |
+| --- | --- |
+| The session writer truncated `session.json` before it took its lock. A reader could see an empty file and report no session. | The session writer publishes through `write_file_atomic`. A reader sees the old or the new state, so the session needs no file lock. |
+| Without `flock`, the run-store lock gave each thread its own entry. Two threads could hold the lock of one run at the same time. | `aptl.core.run_lock` owns the lock. The first hold in a thread takes an in-process mutex for the run, then the lock file where `flock` exists. |
+
 ## Policy and architecture as code
 
-`[tool.lilrae.architecture]` enrolls `atomic_write`, `file_modes`, `pathsafe`, `pathsafe_stream`, `_pathsafe_core`, and `_pathsafe_read`.
+`[tool.lilrae.architecture]` enrolls `atomic_write`, `file_modes`, `pathsafe`, `pathsafe_stream`, `_pathsafe_core`, `_pathsafe_read`, and `aptl.core.run_lock`.
 The internal path modules use public names, so the private-import check passes.
 No ADR changes: ADR-064 reuse rule 1 already requires one implementation.
