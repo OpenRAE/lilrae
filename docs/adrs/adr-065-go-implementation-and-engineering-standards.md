@@ -285,6 +285,10 @@ record review history.
   test that does not finish, or an infrastructure failure is not the required
   failure. A regression test reproduces the bug through the API that the base
   revision has.
+- The check runs on Linux, macOS, and Windows. Each run gets the same list of
+  `GOOS/GOARCH` targets, one for each run. Each run replays the tests whose
+  file its host builds, with cgo off. A test whose file no target builds fails
+  the check. The required check passes only when each run passes.
 - A pull request that changes Go production code for an issue with the `bug`
   label must add or change a regression test for that issue, or the check
   fails.

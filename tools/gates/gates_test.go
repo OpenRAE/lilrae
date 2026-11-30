@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -48,6 +49,8 @@ func TestGates(t *testing.T) {
 		Setup: func(e *testscript.Env) error {
 			e.Setenv("REPO", repo)
 			e.Setenv("GATES", filepath.Join(repo, "tools", "ci", "go-gates.sh"))
+			// The regression gate needs the GOOS/GOARCH target of the host.
+			e.Setenv("PLATFORM", runtime.GOOS+"/"+runtime.GOARCH)
 			for name, value := range env {
 				e.Setenv(name, value)
 			}

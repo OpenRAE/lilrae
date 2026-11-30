@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ func TestRunRejectsInvalidArguments(t *testing.T) {
 		{args: []string{"-unknown"}, want: 2},
 		{args: []string{"-base", "HEAD", "-issue", "-1"}, want: 2},
 		{args: []string{"-base", "HEAD", "extra"}, want: 2},
+		{args: []string{"-base", "HEAD", "-platforms", "linux/amd64,"}, want: 2},
 	}
 	for _, tc := range tests {
 		var stdout, stderr bytes.Buffer
@@ -81,15 +83,39 @@ func TestRunPrintsTheReport(t *testing.T) {
 	}
 }
 
+func TestRunListsATestThatAnotherPlatformReplays(t *testing.T) {
+	t.Parallel()
+	r := gittest.New(t)
+	base := r.Commit(map[string]string{"go.mod": "module example.com/fixture\n\ngo 1.27.0\n"})
+	r.Commit(map[string]string{
+		"calc/calc_test.go": "//go:build plan9 && amd64\n\npackage calc\n\nimport \"testing\"\n\n// regression: #7\nfunc TestValue(t *testing.T) {}\n",
+	})
+	var stdout, stderr bytes.Buffer
+	args := []string{"-repo", r.Dir, "-base", base, "-issue", "7", "-platforms", runtime.GOOS + "/" + runtime.GOARCH + ",plan9/amd64"}
+
+	code := run(t.Context(), args, &stdout, &stderr)
+
+	want := "regressioncheck: issue #7, bug label false, 0 test(s) replayed\n" +
+		"regressioncheck: 1 test(s) build only on another platform, whose run replays them\n  calc/calc_test.go: TestValue\n"
+	if code != 0 || !strings.Contains(stdout.String(), want) {
+		t.Errorf("run(%q) = %d with output:\n%s%s\nwant 0 and %q", args, code, stdout.String(), stderr.String(), want)
+	}
+}
+
 func TestRunPassesACleanChange(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)
 	base := r.Commit(map[string]string{"go.mod": "module example.com/fixture\n\ngo 1.27.0\n"})
-	r.Commit(map[string]string{"README": "docs\n"})
+	head := r.Commit(map[string]string{"README": "docs\n"})
 	var stdout, stderr bytes.Buffer
 
-	if code := run(t.Context(), []string{"-repo", r.Dir, "-base", base, "-issue", "7"}, &stdout, &stderr); code != 0 {
-		t.Errorf("run() = %d, want 0; output:\n%s%s", code, stdout.String(), stderr.String())
+	code := run(t.Context(), []string{"-repo", r.Dir, "-base", base, "-issue", "7"}, &stdout, &stderr)
+
+	// The report has no line for tests of another platform and no finding
+	// count when it has none.
+	want := "regressioncheck: base " + base + ", head " + head + "\nregressioncheck: issue #7, bug label false, 0 test(s) replayed\n"
+	if code != 0 || stdout.String() != want {
+		t.Errorf("run() = %d with output:\n%s%s\nwant 0 and:\n%s", code, stdout.String(), stderr.String(), want)
 	}
 }
 

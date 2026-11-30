@@ -134,6 +134,11 @@ func TestRunReportsAChangeWithoutProductionCode(t *testing.T) {
 	if want := "no Go production file changed, so no relevant input changed"; code != 0 || !strings.Contains(stdout.String(), want) {
 		t.Errorf("run() = %d with output %q, want 0 and %q", code, stdout.String(), want)
 	}
+	// Without a changed production file, no changed line holds a mutant to
+	// report.
+	if strings.Contains(stdout.String(), "the changed lines hold no mutant") {
+		t.Errorf("run() output %q reports changed lines, but no production file changed", stdout.String())
+	}
 }
 
 func TestRunReportsAnError(t *testing.T) {

@@ -41,7 +41,7 @@ var (
 	// an unresolved trial owns the placement.
 	ErrBusy = errors.New("projectstate: busy")
 	// ErrUnavailable reports that the lock or the trial fence cannot be
-	// opened or read safely.
+	// opened or read safely, or that the platform has no shared lock.
 	ErrUnavailable = errors.New("projectstate: unavailable")
 )
 

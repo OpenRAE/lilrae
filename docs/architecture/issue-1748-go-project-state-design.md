@@ -35,7 +35,7 @@ the boundaries of the issue and decision 10 of #1559 state.
 | `placement_mutation_lock` locks an exact root with no search. `backends/trial_serving.py` calls it. | Source |
 | The mutation lock is reentrant for one thread and for callbacks that inherit its context. A stale context cannot join a later acquisition. Another thread gets busy. | `tests/test_lifecycle_guard.py` |
 | A new mutation lock reads `.aptl/lifecycle/trial-owner`, at most 65 bytes, with no link. A value that is not 64 lowercase hexadecimal digits is unavailable. A different owner is busy. | `core/trial_ownership.py` |
-| The observation lock is shared and not reentrant. On Windows, `_try_lock` raises an `OSError` with no `errno`, so it reports busy. | `core/lifecycle_guard.py` |
+| The observation lock is shared and not reentrant. On Windows, `_try_lock` raises `LifecycleLockUnavailableError`, because the shared lock is not supported (issue #1808). | `core/lifecycle_guard.py` on `dev` |
 | On Windows, Python opens the root with `FILE_FLAG_OPEN_REPARSE_POINT` and refuses a reparse point. It writes one NUL byte to an empty lock file before the lock. | `core/_lifecycle_windows.py`; `core/lifecycle_guard.py` |
 | On POSIX, `Path.resolve` resolves each part from left to right, and `..` goes to the parent of the resolved part. It reads each link and resolves the parts of its target. A missing part stays as written. On Windows it normalizes the path first and uses `GetFinalPathNameByHandle`. It follows a link with a missing target itself. | CPython `posixpath.realpath` and `ntpath.realpath` |
 | Since Go 1.23, `filepath.EvalSymlinks` does not resolve a Windows mount point, for example a junction. | Go 1.23 release notes |
@@ -74,14 +74,15 @@ the boundaries of the issue and decision 10 of #1559 state.
    system lock, through the same root. A nested reference does not read it
    again. The fence is read only. The runtime owner of Go port 22 writes it.
 7. **Observation.** `Observe` takes a shared lock with no reentrancy and no
-   fence check. On Windows the error matches both `ErrBusy` and
-   `errors.ErrUnsupported`. Thus callers see the Python category, and the
-   cause stays clear.
+   fence check. On Windows the error matches both `ErrUnavailable` and
+   `errors.ErrUnsupported`. Its text states that the shared lock is not
+   supported. It does not report a busy owner. Thus callers see the Python
+   category and text (issue #1818).
 8. **Windows NUL byte.** On Windows the package writes one NUL byte to an
    empty lock file before the lock, as Python does. Without the byte, a
    Python process writes it while Go holds the lock. That write fails, and
    Python reports unavailable, not busy.
-9. **Safe errors.** The text of each refusal is one of the four Python
+9. **Safe errors.** The text of each refusal is one of the five Python
    texts. The cause stays available to `errors.Is` and `errors.As`, but the
    text holds no path, no native message, and no fence value.
 
@@ -111,4 +112,4 @@ ownership and the trial fence.
 | A lifecycle change bypasses an unresolved trial. | The fence check runs before the callback. | A different owner is busy, and the callback does not run. |
 | A malformed fence counts as absent. | A strict value check. | Malformed, long, and linked fences are unavailable. |
 | A dead process keeps the lock. | The operating system releases the lock when the process ends. | A killed holder process releases the lock. |
-| An error shows a path or a value. | Fixed refusal texts. | Each refusal text is one of the four Python texts. |
+| An error shows a path or a value. | Fixed refusal texts. | Each refusal text is one of the five Python texts. |

@@ -351,6 +351,8 @@ jobs:
           ROUTING_RESULT: ${{ needs.changes.result }}
         run: test "$ROUTING_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -1572,20 +1574,33 @@ jobs:
           fi
           bash tools/ci/go-gates.sh mutation "$base" .
 
-  go-regression:
-    name: Go regression tests
-    runs-on: ubuntu-latest
+  # ADR-065: each platform of the product replays the regression tests whose
+  # file it builds (#1818). REGRESSION_PLATFORMS names the GOOS/GOARCH target
+  # of each runner of the matrix, in order. Each run refuses to run when its
+  # host is not in the list, and a test that no target builds fails each run.
+  go-regression-replay:
+    name: Go regression replay (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     needs: [changes]
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true')
     permissions:
       contents: read
       issues: read
     concurrency:
-      group: checks-go-regression-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}-single
+      group: checks-go-regression-replay-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    defaults:
+      run:
+        shell: bash
     env:
       GOWORK: "off"
       GOTOOLCHAIN: local
+      REGRESSION_PLATFORMS: linux/amd64,darwin/arm64,windows/amd64
     steps:
       - name: Validate check selection
         env:
@@ -1639,7 +1654,27 @@ jobs:
             exit 0
           fi
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          bash tools/ci/go-gates.sh regression "$BASE_SHA" "$ISSUE" "$BUG"
+          bash tools/ci/go-gates.sh regression "$BASE_SHA" "$ISSUE" "$BUG" "$REGRESSION_PLATFORMS"
+
+  # The required check passes only when the replay passed on each platform.
+  go-regression:
+    name: Go regression tests
+    runs-on: ubuntu-latest
+    needs: [changes, go-regression-replay]
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true')
+    permissions: {}
+    concurrency:
+      group: checks-go-regression-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}-single
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Validate check selection
+        env:
+          ROUTING_RESULT: ${{ needs.changes.result }}
+        run: test "$ROUTING_RESULT" = success
+      - name: Require the replay on each platform
+        env:
+          REPLAY_RESULT: ${{ needs.go-regression-replay.result }}
+        run: test "$REPLAY_RESULT" = success
 
   go-architecture:
     name: Go architecture
