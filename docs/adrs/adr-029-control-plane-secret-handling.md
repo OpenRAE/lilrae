@@ -148,7 +148,9 @@ the tool scope, the attached spellings, and a closed keep condition. Each
 engine builds its own patterns from the rule and keeps its earlier match order
 and output. The shell segment scanner, the argument-list adapters, and the
 positional target matcher keep their owners. The argument-list adapters use
-the same rule decisions as the shell passes. The file also holds the
+the same rule decisions as the shell passes.
+
+The file also holds the
 mapping-key rules, so both redactors classify keys the same way. Other
 command-line parsers, such as the mcp-red extractor, use the flag rule scopes
 through `isFlagCredentialTool`.
