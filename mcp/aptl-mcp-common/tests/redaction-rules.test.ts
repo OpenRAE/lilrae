@@ -74,6 +74,9 @@ describe('redaction rule file (issue #1512)', () => {
     ['flag without dash', (d) => (d.flag_rules[0].flags = ['p'])],
     ['empty tool group', (d) => (d.tool_groups.ldap.names = [])],
     ['tool name case', (d) => (d.tool_groups.ldap.names = ['LDAPSEARCH'])],
+    ['keep not a string', (d) => Object.assign(d.flag_rules[0], { keep: 1 })],
+    ['tool groups not an object', (d) => Object.assign(d, { tool_groups: [] })],
+    ['no flag rules', (d) => (d.flag_rules = [])],
   ];
 
   for (const [name, change] of invalid) {

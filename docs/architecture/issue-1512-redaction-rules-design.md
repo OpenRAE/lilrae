@@ -23,13 +23,14 @@ the module and import rules.
 | The npm package ships only `build/`. MCP servers install it through `file:`. | `mcp/aptl-mcp-common/package.json`. |
 | The materialized lab and the checkout both contain `src` and `mcp`. | `ASSET_ROOTS` in `src/aptl/_asset_manifest.py`. |
 | The seat archive admits generated files under `mcp/<package>/build`. | `_generated_asset` in `src/aptl/utils/mcp_packaging.py`. |
+| The installed wheel runs scenario verification, which imports the redactor, without its dependencies. | `tests/techvault/test_scenario_verification_artifacts.py` installs the wheel with `--no-deps`. |
 
 ## Architecture
 
 | Component | Responsibility |
 | --- | --- |
 | `src/aptl/utils/redaction_rules.json` | The one authored rule source. It holds the tool groups, the flag rules, and the positional target scope. |
-| `src/aptl/utils/_redaction_rules.py` | Reads the rule file, validates it, and compiles the Python patterns. |
+| `src/aptl/utils/_redaction_rules.py` | Reads the rule file, validates it with the standard library, and compiles the Python patterns. |
 | `src/aptl/utils/_redaction_shell.py` | The Python engine. It applies each flag rule to shell text and decides argv flag values. |
 | `src/aptl/utils/_redaction_segments.py` | Quote-aware shell segments and the ordered, segment-scoped substitutions. |
 | `mcp/aptl-mcp-common/build/redaction_rules.json` | A build copy of the rule source. `npm run build` writes it. |
@@ -76,7 +77,12 @@ Decisions:
    value fragments, so its output does not change.
 4. **One decision for shell text and argv.** The argv adapters use the same
    rule and keep condition as the shell passes. The separate argv tables go.
-5. **Keep the existing scanners.** The quote-state segment scanner keeps the
+5. **Standard library only in Python.** The redaction import closure must
+   import no dependency, because the installed wheel runs it without
+   dependencies. The loader validates with `json` and explicit checks, not
+   Pydantic. ADR-064 prefers Pydantic at a boundary; this closure cannot
+   import it. The TypeScript loader uses zod, a package dependency.
+6. **Keep the existing scanners.** The quote-state segment scanner keeps the
    original positions. The positional target matcher stays linear. A
    tokenizer such as `shlex` loses the positions.
 

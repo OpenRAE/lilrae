@@ -3,28 +3,33 @@
 ``redaction_rules.json`` is the one rule source for the Python and TypeScript
 redactors. Each language validates it and builds its own patterns from it.
 Mirror a change to the schema or the pattern shapes in ``redaction-rules.ts``.
+
+The redaction import closure uses only the standard library: the installed
+wheel runs scenario verification, and so redaction, without its dependencies.
+So this module validates the rule file with ``json`` and explicit checks.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib.resources import files
-from typing import Annotated, Literal, Self
-
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from ._redaction_patterns import ATTACHED_BARE_VALUE, BARE_VALUE, DQ_VALUE, SQ_VALUE
-from .strict_json import model_validate_json_strict
 
 RULES_PACKAGE = "aptl.utils"
 RULES_RESOURCE = "redaction_rules.json"
+RULES_FORMAT = "lilrae.redaction-rules/v1"
 
-type _Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
-type _ToolName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]*$")]
-type _Flag = Annotated[str, StringConstraints(pattern=r"^--?[A-Za-z][A-Za-z0-9-]*$")]
+_NAME = re.compile(r"[a-z][a-z0-9_]*")
+_TOOL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
+_FLAG = re.compile(r"--?[A-Za-z][A-Za-z0-9-]*")
+_FILE_KEYS = frozenset({"format", "tool_groups", "flag_rules", "positional_target_scope"})
+_GROUP_KEYS = frozenset({"names", "prefixes"})
+_RULE_KEYS = frozenset({"name", "flags", "attached_flags", "scope", "unscoped_flags", "keep"})
 
 
 class RedactionRulesError(RuntimeError):
@@ -39,64 +44,128 @@ class KeepCondition(StrEnum):
     NON_PAIR_OR_OUTSIDE_SCOPE = "non_pair_or_outside_scope"
 
 
-class _RuleModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-
-class ToolGroupSpec(_RuleModel):
+@dataclass(frozen=True)
+class ToolGroupSpec:
     """Tool names and name prefixes that one tool group matches."""
 
-    names: tuple[_ToolName, ...]
-    prefixes: tuple[_ToolName, ...]
-
-    @model_validator(mode="after")
-    def _has_tools(self) -> Self:
-        """Reject a group that can match no tool."""
-        if not self.names and not self.prefixes:
-            raise ValueError("a tool group needs a name or a prefix")
-        return self
+    names: tuple[str, ...]
+    prefixes: tuple[str, ...]
 
 
-class FlagRuleSpec(_RuleModel):
+@dataclass(frozen=True)
+class FlagRuleSpec:
     """One flag rule: spellings, tool scope, and keep condition."""
 
-    name: _Name
-    flags: tuple[_Flag, ...] = Field(min_length=1)
-    attached_flags: tuple[_Flag, ...]
-    scope: tuple[_Name, ...] = Field(min_length=1)
-    unscoped_flags: tuple[_Flag, ...]
+    name: str
+    flags: tuple[str, ...]
+    attached_flags: tuple[str, ...]
+    scope: tuple[str, ...]
+    unscoped_flags: tuple[str, ...]
     keep: KeepCondition
 
-    @model_validator(mode="after")
-    def _flag_subsets(self) -> Self:
-        """Require unique flags and attached or unscoped flags from ``flags``."""
-        flags = set(self.flags)
-        if len(flags) != len(self.flags):
-            raise ValueError("a rule lists a flag twice")
-        if not flags.issuperset((*self.attached_flags, *self.unscoped_flags)):
-            raise ValueError("attached and unscoped flags must be rule flags")
-        return self
+
+@dataclass(frozen=True)
+class RuleFileSpec:
+    """The validated rule file document."""
+
+    tool_groups: Mapping[str, ToolGroupSpec]
+    flag_rules: tuple[FlagRuleSpec, ...]
+    positional_target_scope: tuple[str, ...]
 
 
-class RuleFileSpec(_RuleModel):
-    """The rule file document."""
+def _closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build one JSON object; reject a repeated member name."""
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("a JSON object repeats a member")
+    return result
 
-    format: Literal["lilrae.redaction-rules/v1"]
-    tool_groups: dict[_Name, ToolGroupSpec]
-    flag_rules: tuple[FlagRuleSpec, ...] = Field(min_length=1)
-    positional_target_scope: tuple[_Name, ...] = Field(min_length=1)
 
-    @model_validator(mode="after")
-    def _references(self) -> Self:
-        """Require known tool groups, unique rule names, and unique flags."""
-        scopes = (self.positional_target_scope, *(rule.scope for rule in self.flag_rules))
-        if any(group not in self.tool_groups for scope in scopes for group in scope):
-            raise ValueError("a scope names an unknown tool group")
-        names = [rule.name for rule in self.flag_rules]
-        flags = [flag for rule in self.flag_rules for flag in rule.flags]
-        if len(set(names)) != len(names) or len(set(flags)) != len(flags):
-            raise ValueError("rule names and flags must be unique")
-        return self
+def _members(value: object, keys: frozenset[str]) -> dict[str, object]:
+    """Return a JSON object that has exactly ``keys``."""
+    if not isinstance(value, dict) or set(value) != keys:
+        raise ValueError("an object has missing or unknown members")
+    return value
+
+
+def _strings(value: object, pattern: re.Pattern[str], min_length: int = 0) -> tuple[str, ...]:
+    """Return a JSON array of strings that each match ``pattern``."""
+    if (
+        not isinstance(value, list)
+        or len(value) < min_length
+        or not all(isinstance(item, str) and pattern.fullmatch(item) for item in value)
+    ):
+        raise ValueError("an array has a missing or invalid item")
+    return tuple(value)
+
+
+def _name(value: object) -> str:
+    """Return a rule or tool group name."""
+    if not isinstance(value, str) or not _NAME.fullmatch(value):
+        raise ValueError("a rule or group name is invalid")
+    return value
+
+
+def _tool_group(value: object) -> ToolGroupSpec:
+    """Validate one tool group; it must match at least one tool."""
+    members = _members(value, _GROUP_KEYS)
+    group = ToolGroupSpec(
+        names=_strings(members["names"], _TOOL_NAME),
+        prefixes=_strings(members["prefixes"], _TOOL_NAME),
+    )
+    if not group.names and not group.prefixes:
+        raise ValueError("a tool group needs a name or a prefix")
+    return group
+
+
+def _flag_rule(value: object) -> FlagRuleSpec:
+    """Validate one flag rule; attached and unscoped flags come from ``flags``."""
+    members = _members(value, _RULE_KEYS)
+    keep = members["keep"]
+    if not isinstance(keep, str):
+        raise ValueError("a rule has an invalid keep condition")
+    rule = FlagRuleSpec(
+        name=_name(members["name"]),
+        flags=_strings(members["flags"], _FLAG, min_length=1),
+        attached_flags=_strings(members["attached_flags"], _FLAG),
+        scope=_strings(members["scope"], _NAME, min_length=1),
+        unscoped_flags=_strings(members["unscoped_flags"], _FLAG),
+        keep=KeepCondition(keep),
+    )
+    flags = set(rule.flags)
+    if len(flags) != len(rule.flags):
+        raise ValueError("a rule lists a flag twice")
+    if not flags.issuperset((*rule.attached_flags, *rule.unscoped_flags)):
+        raise ValueError("attached and unscoped flags must be rule flags")
+    return rule
+
+
+def _rule_file(value: object) -> RuleFileSpec:
+    """Validate the document; scopes name known groups, names and flags are unique."""
+    members = _members(value, _FILE_KEYS)
+    groups = members["tool_groups"]
+    if members["format"] != RULES_FORMAT or not isinstance(groups, dict):
+        raise ValueError("unsupported rule file format")
+    spec = RuleFileSpec(
+        tool_groups={_name(name): _tool_group(group) for name, group in groups.items()},
+        flag_rules=tuple(_flag_rule(rule) for rule in _list(members["flag_rules"])),
+        positional_target_scope=_strings(members["positional_target_scope"], _NAME, min_length=1),
+    )
+    scopes = (spec.positional_target_scope, *(rule.scope for rule in spec.flag_rules))
+    if any(group not in spec.tool_groups for scope in scopes for group in scope):
+        raise ValueError("a scope names an unknown tool group")
+    names = [rule.name for rule in spec.flag_rules]
+    flags = [flag for rule in spec.flag_rules for flag in rule.flags]
+    if len(set(names)) != len(names) or len(set(flags)) != len(flags):
+        raise ValueError("rule names and flags must be unique")
+    return spec
+
+
+def _list(value: object) -> list[object]:
+    """Return a non-empty JSON array."""
+    if not isinstance(value, list) or not value:
+        raise ValueError("an array is missing or empty")
+    return value
 
 
 @dataclass(frozen=True)
@@ -184,7 +253,7 @@ def compile_rules(spec: RuleFileSpec) -> RedactionRules:
 def parse_rules(payload: bytes) -> RedactionRules:
     """Validate and compile rule file bytes; fail with a fixed message."""
     try:
-        spec = model_validate_json_strict(RuleFileSpec, payload)
+        spec = _rule_file(json.loads(payload, object_pairs_hook=_closed_object))
     except ValueError:
         # The message names no rule content; the rule file is reviewed source.
         raise RedactionRulesError("redaction rule file is invalid") from None

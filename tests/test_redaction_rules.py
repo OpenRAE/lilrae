@@ -65,11 +65,15 @@ def test_rule_file_is_canonical_json_without_duplicate_keys():
         pytest.param(lambda d: d["flag_rules"][0].update(flags=["p"]), id="flag-without-dash"),
         pytest.param(lambda d: d["tool_groups"]["ldap"].update(names=[]), id="empty-tool-group"),
         pytest.param(lambda d: d["tool_groups"]["ldap"].update(names=["LDAPSEARCH"]), id="tool-name-case"),
+        pytest.param(lambda d: d["flag_rules"][0].update(keep=1), id="keep-not-a-string"),
+        pytest.param(lambda d: d.update(tool_groups=[]), id="tool-groups-not-an-object"),
+        pytest.param(lambda d: d.update(flag_rules=[]), id="no-flag-rules"),
     ],
 )
 def test_invalid_rule_file_fails_with_fixed_message(change):
+    payload = _mutated(change)
     with pytest.raises(RedactionRulesError, match=r"^redaction rule file is invalid$") as raised:
-        parse_rules(_mutated(change))
+        parse_rules(payload)
     assert raised.value.__cause__ is None
     assert raised.value.__suppress_context__
 

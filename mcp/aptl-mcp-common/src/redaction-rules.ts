@@ -16,6 +16,8 @@ import { ATTACHED_BARE_VALUE, BARE_VALUE, DQ_VALUE, SQ_VALUE } from './redaction
 // `npm run build` copies the rule file.
 export const RULES_URL = new URL('../build/redaction_rules.json', import.meta.url);
 
+const INVALID_MESSAGE = 'redaction rule file is invalid';
+
 /** The flag rule file is missing or invalid; redaction cannot start. */
 export class RedactionRulesError extends Error {
   override name = 'RedactionRulesError';
@@ -186,12 +188,12 @@ export function parseRules(text: string): RedactionRules {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new RedactionRulesError('redaction rule file is invalid');
+    throw new RedactionRulesError(INVALID_MESSAGE);
   }
-  if (hasDuplicateMember(text)) throw new RedactionRulesError('redaction rule file is invalid');
+  if (hasDuplicateMember(text)) throw new RedactionRulesError(INVALID_MESSAGE);
   const result = ruleFileSpec.safeParse(data);
   // The message names no rule content; the rule file is reviewed source.
-  if (!result.success) throw new RedactionRulesError('redaction rule file is invalid');
+  if (!result.success) throw new RedactionRulesError(INVALID_MESSAGE);
   return compileRules(result.data);
 }
 
