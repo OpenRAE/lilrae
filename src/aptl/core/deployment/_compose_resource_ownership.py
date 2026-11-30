@@ -24,6 +24,7 @@ from aptl.core.deployment._compose_ownership_override import (
     write_compose_ownership_override,
 )
 from aptl.core.lifecycle_guard import canonical_lifecycle_project_root
+from aptl.utils.atomic_write import staged_name_pattern
 from aptl.utils.pathsafe import (
     REASON_NOT_FOUND,
     PathContainmentError,
@@ -43,7 +44,10 @@ _RECEIPT_MALFORMED = "ownership receipt inventory is malformed"
 # atomically linking the final .json name. Concurrent node materialization may
 # list a staging inode while another node is publishing its receipt. The staging
 # file grants no authority; only the final exact .json name is decoded below.
-_RECEIPT_PUBLISH_TEMP = re.compile(
+_RECEIPT_PUBLISH_TEMP = staged_name_pattern(r"[0-9a-f]{64}\.json")
+# An interrupted publication by an earlier release can leave its staging name,
+# which ends in a process ID and a counter, in an existing inventory.
+_LEGACY_RECEIPT_PUBLISH_TEMP = re.compile(
     r"^\.[0-9a-f]{64}\.json\.\d+\.\d+\.tmp(?:\.\d+)?$",
     flags=re.ASCII,
 )
@@ -269,7 +273,9 @@ class WorkspaceOwnership:
             ) from exc
         receipts: list[ResourceReceipt] = []
         for name in names:
-            if _RECEIPT_PUBLISH_TEMP.fullmatch(name):
+            if _RECEIPT_PUBLISH_TEMP.fullmatch(name) or (
+                _LEGACY_RECEIPT_PUBLISH_TEMP.fullmatch(name)
+            ):
                 continue
             receipts.append(self._receipt_named(kind, relative_dir, name))
         return tuple(receipts)

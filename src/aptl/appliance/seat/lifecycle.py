@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import secrets
 from dataclasses import dataclass
 from functools import partial
@@ -87,6 +86,7 @@ from aptl.core.appliance_boundary_inventory import (
     BoundaryEndpoint,
     GuestBoundaryObservation,
 )
+from aptl.utils.atomic_write import write_file_atomic
 
 SEAT_RECORD_SCHEMA = "aptl.seat-record/v2"
 SEAT_NOT_STAGED = "seat is not staged"
@@ -138,23 +138,15 @@ def _launch_descriptor_digest(path: Path) -> str:
     return f"sha256:{hashlib.sha256(payload).hexdigest()}"
 
 
-def _atomic_write(destination: Path, payload: bytes) -> None:
+def _publish_document(destination: Path, payload: bytes) -> None:
     """Publish one immutable launcher document atomically, or not at all."""
 
-    temporary: Path | None = None
     try:
-        temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}")
-        temporary.write_bytes(payload)
-        temporary.chmod(0o444)
-        os.replace(temporary, destination)
-        temporary = None
+        write_file_atomic(destination, payload, mode=0o444)
     except OSError as exc:
         raise SeatLauncherError(
             "corrupt-seat-state", f"{destination.name} could not be written"
         ) from exc
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
 
 
 def _policy_publications(
@@ -410,7 +402,7 @@ def stage_seat(
     paths.launch_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     # The gate reads the policy from disk and checks it against the digest in
     # the binding, so the launcher writes the exact bytes it digested.
-    _atomic_write(
+    _publish_document(
         paths.boundary_policy, rfc8785.dumps(image.policy.model_dump(mode="json"))
     )
     _write_launch_descriptor(
@@ -475,7 +467,7 @@ def _write_launch_descriptor(
         host_observation_id=host_observation_id,
         desktop_mode=desktop_mode,
     )
-    _atomic_write(destination, canonical_launch_bytes(descriptor))
+    _publish_document(destination, canonical_launch_bytes(descriptor))
 
 
 def _relative_to_root(root: Path, path: Path, *, label: str) -> str:

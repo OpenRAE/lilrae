@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import stat
 from pathlib import Path
 
@@ -14,6 +13,7 @@ from aptl.appliance.seat.image_config import (
     SeatImageConfig,
     parse_seat_image_config,
 )
+from aptl.utils.atomic_write import write_file_atomic
 
 _DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 DISK_FILENAME = "seat-disk.qcow2"
@@ -69,31 +69,12 @@ def write_verification_stamp(disk: Path, *, digest: str, size_bytes: int) -> Non
         sort_keys=True,
     ).encode()
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
-    file_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
     if hasattr(os, "O_NOFOLLOW"):
         directory_flags |= os.O_NOFOLLOW
-        file_flags |= os.O_NOFOLLOW
     directory_fd = os.open(disk.parent, directory_flags)
-    temporary_name = f".seat-disk.verified.{secrets.token_hex(8)}"
     try:
-        temporary_fd = os.open(
-            temporary_name, file_flags, 0o600, dir_fd=directory_fd
-        )
-        with os.fdopen(temporary_fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(
-            temporary_name,
-            "seat-disk.verified.json",
-            src_dir_fd=directory_fd,
-            dst_dir_fd=directory_fd,
-        )
+        write_file_atomic("seat-disk.verified.json", payload, dir_fd=directory_fd)
     finally:
-        try:
-            os.unlink(temporary_name, dir_fd=directory_fd)
-        except FileNotFoundError:
-            pass
         os.close(directory_fd)
 
 

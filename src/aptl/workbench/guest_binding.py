@@ -27,6 +27,7 @@ from aptl.utils.pathsafe import open_contained_nofollow
 from aptl.workbench.access import CallerGrant, SeatAccessRecord
 from aptl.workbench.dispatch import DispatchSelector
 from aptl.workbench.profiles import ServerProfile, WorkbenchConfigurationError
+from aptl.utils.atomic_write import write_file_atomic
 
 _MAX_APPLIANCE_OBSERVATION_AGE_SECONDS = 15
 
@@ -371,12 +372,12 @@ class GuestAdmission:
     def cleanup(self, clean: bool) -> None:
         """Persist a taint when remote session teardown cannot be proved."""
         if not clean:
-            from aptl.core._soc_ca_io import _atomic_write
-
-            _atomic_write(
+            write_file_atomic(
                 self.taint,
                 b"MCP teardown not proved; operator recovery required\n",
                 mode=0o600,
+                verify_mode=True,
+                make_parents=True,
             )
 
     def launch(self) -> tuple[tuple[str, ...], Path, dict[str, str]]:

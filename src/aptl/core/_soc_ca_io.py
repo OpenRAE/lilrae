@@ -12,13 +12,14 @@ and is not part of the public CLI/API surface.
 
 from __future__ import annotations
 
-import os
-import tempfile
 from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+
+from aptl.utils.atomic_write import write_file_atomic
+from aptl.utils.file_modes import FileModeError, enforce_mode
 
 
 # Canonical project-relative output directory. ``ensure_soc_certs`` writes
@@ -136,47 +137,37 @@ def _pem_private_key(key: rsa.RSAPrivateKey) -> bytes:
 
 
 def _atomic_write(target: Path, content: bytes, *, mode: int) -> None:
-    """Write *content* atomically to *target* and chmod to *mode*.
+    """Write SOC CA material atomically to *target* with a verified *mode*.
 
-    Mirrors :func:`aptl.core.credentials._atomic_write_secure`: temp file
-    in the same directory, ``os.replace`` onto the target, then enforce
-    mode. The 0600 transient mode of ``mkstemp`` plus the same-dir
-    ``os.replace`` keeps a pre-planted ``<name>.tmp`` symlink from
-    redirecting the secret outside the project, and a partial reader
-    can never observe a half-written key file.
+    The staged file starts owner-only, gets *mode* before publication, and
+    replaces *target* in one rename, so a partial reader never observes a
+    half-written key file (see :mod:`aptl.utils.atomic_write`).
     """
-    parent = target.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=parent, prefix=f".{target.name}.", suffix=".tmp"
-    )
-    tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(content)
-        _enforce_mode(tmp, mode, kind="file")
-        os.replace(tmp, target)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+        write_file_atomic(
+            target, content, mode=mode, verify_mode=True, make_parents=True
+        )
+    except FileModeError as exc:
+        raise _mode_error(exc, "file") from exc
 
 
 def _enforce_mode(path: Path, mode: int, *, kind: str) -> None:
     """``chmod`` *path* and verify on POSIX (best-effort elsewhere)."""
     try:
-        path.chmod(mode)
-    except (OSError, NotImplementedError) as exc:
-        if os.name == "posix":
-            raise RuntimeError(
-                f"Could not set required mode {oct(mode)} on SOC CA {kind} "
-                f"{path}: {exc}"
-            ) from exc
-        return
-    if os.name != "posix":
-        return
-    effective = path.stat().st_mode & 0o777
-    if effective != mode:
-        raise RuntimeError(
-            f"SOC CA {kind} {path} retained mode {oct(effective)}, "
-            f"required {oct(mode)}"
+        enforce_mode(path, mode)
+    except FileModeError as exc:
+        raise _mode_error(exc, kind) from exc
+
+
+def _mode_error(exc: FileModeError, kind: str) -> RuntimeError:
+    """Translate a mode failure into the SOC CA error message."""
+
+    if exc.effective is None:
+        return RuntimeError(
+            f"Could not set required mode {oct(exc.required)} on SOC CA {kind} "
+            f"{exc.path}: {exc.__cause__}"
         )
+    return RuntimeError(
+        f"SOC CA {kind} {exc.path} retained mode {oct(exc.effective)}, "
+        f"required {oct(exc.required)}"
+    )

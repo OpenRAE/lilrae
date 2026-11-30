@@ -23,14 +23,14 @@ import secrets
 from pathlib import Path
 
 from aptl.core.credentials import (
-    _atomic_write_secure,
     _canonical_generated_path,
-    _ensure_secure_dir,
+    ensure_rendered_dir,
 )
 from aptl.core.deployment._compose_stateful_constants import (
     MISP_CACHE_CREDENTIAL_ROOT_RELPATH,
 )
 from aptl.core.deployment.realization import DeploymentGeneratedArtifactRealization
+from aptl.utils.atomic_write import write_file_atomic
 
 MISP_CACHE_CREDENTIAL_PROFILE = "techvault:misp-cache-credential/v2"
 
@@ -94,7 +94,7 @@ def realize_misp_cache_credential(
         root = _canonical_generated_path(
             scenario_root, MISP_CACHE_CREDENTIAL_ROOT_RELPATH
         )
-        _ensure_secure_dir(root)
+        ensure_rendered_dir(root)
         password_path = _canonical_generated_path(
             scenario_root,
             MISP_CACHE_CREDENTIAL_ROOT_RELPATH
@@ -129,9 +129,8 @@ def _write_output(scenario_root: Path, relative: str, content: str) -> None:
     target = _canonical_generated_path(
         scenario_root, MISP_CACHE_CREDENTIAL_ROOT_RELPATH / relative
     )
-    _ensure_secure_dir(target.parent)
-    _atomic_write_secure(target, content)
-    target.chmod(0o600)
+    ensure_rendered_dir(target.parent)
+    write_file_atomic(target, content.encode("utf-8"), mode=0o600)
 
 
 def _read_valid_token(path: Path) -> str | None:

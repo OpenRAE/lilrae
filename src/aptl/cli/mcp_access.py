@@ -13,6 +13,7 @@ import typer
 
 from aptl.workbench.dispatch import DispatchSelector
 from aptl.workbench.profiles import WorkbenchConfigurationError
+from aptl.utils.atomic_write import write_file_atomic
 
 app = typer.Typer(help="Configure seat-scoped host MCP access.")
 OptionPath = Annotated[Path, typer.Option()]
@@ -34,7 +35,6 @@ def configure(
     client: OptionText,
 ) -> None:
     """Publish project MCP entries using an independently verified SSH host pin."""
-    from aptl.core._soc_ca_io import _atomic_write
     from aptl.workbench.access import (
         CallerGrant,
         SeatAccessRecord,
@@ -86,7 +86,13 @@ def configure(
         existing = _read(root, known.relative_to(root).as_posix())
         if existing is not None and existing.encode() != content:
             raise WorkbenchConfigurationError("existing transport pin conflicts")
-        _atomic_write(known, content, mode=0o600)
+        write_file_atomic(
+            known,
+            content,
+            mode=0o600,
+            verify_mode=True,
+            make_parents=True,
+        )
         path = publish_client_config(root, client, record, entries)
     except (ValueError, OSError) as exc:
         typer.echo(f"MCP configuration rejected: {exc}", err=True)

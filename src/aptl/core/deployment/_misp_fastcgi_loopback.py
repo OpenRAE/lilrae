@@ -17,9 +17,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from aptl.core.credentials import (
-    _atomic_write_secure,
     _canonical_generated_path,
-    _ensure_secure_dir,
+    ensure_rendered_dir,
+    write_rendered_file,
 )
 from aptl.core.deployment._compose_stateful_constants import (
     MISP_FASTCGI_LOOPBACK_ROOT_RELPATH,
@@ -64,12 +64,12 @@ def realize_misp_fastcgi_loopback(
         root = _canonical_generated_path(
             scenario_root, MISP_FASTCGI_LOOPBACK_ROOT_RELPATH
         )
-        _ensure_secure_dir(root)
+        ensure_rendered_dir(root)
         target = _canonical_generated_path(
             scenario_root,
             MISP_FASTCGI_LOOPBACK_ROOT_RELPATH / MISP_FASTCGI_LOOPBACK_FILENAME,
         )
-        _atomic_write_secure(target, MISP_FASTCGI_LOOPBACK_CONTENT)
+        write_rendered_file(target, MISP_FASTCGI_LOOPBACK_CONTENT)
     except (OSError, ValueError):
         return "MISP FastCGI loopback staging failed."
     return None

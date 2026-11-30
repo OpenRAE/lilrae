@@ -26,15 +26,14 @@ Secret handling
 
 from __future__ import annotations
 
-import os
 import secrets
-import tempfile
 from pathlib import Path
 
 from aptl.core.credentials import (
     _canonical_generated_path,
-    _ensure_secure_dir,
+    ensure_rendered_dir,
 )
+from aptl.utils.atomic_write import write_file_atomic
 
 ACCOUNT_CREDENTIALS_ROOT_RELPATH = Path(".aptl/realization/account-credentials")
 
@@ -102,11 +101,11 @@ def disclose_account_credential(
     """
 
     root = _canonical_generated_path(scenario_root, ACCOUNT_CREDENTIALS_ROOT_RELPATH)
-    _ensure_secure_dir(root)
+    ensure_rendered_dir(root)
     node_dir = _canonical_generated_path(
         scenario_root, ACCOUNT_CREDENTIALS_ROOT_RELPATH / _safe_segment(node)
     )
-    _ensure_secure_dir(node_dir)
+    ensure_rendered_dir(node_dir)
     target = _canonical_generated_path(
         scenario_root,
         ACCOUNT_CREDENTIALS_ROOT_RELPATH
@@ -145,24 +144,12 @@ def read_disclosed_credential(
 def _write_operator_only(target: Path, content: str) -> None:
     """Atomically write a 0600 file inside an already contained parent.
 
-    ``credentials._atomic_write_secure`` deliberately widens its output to 0644
-    so a container can read it across a bind mount. Nothing mounts these files —
-    they exist for the operator — so they keep the mode ``mkstemp`` gives them
-    rather than being widened for a reader that does not exist.
+    The rendered-config writer widens its output to 0644 so a container can
+    read it across a bind mount. Nothing mounts these files; they exist for
+    the operator, so they stay owner-only.
     """
 
-    parent = target.parent
-    fd, tmp_name = tempfile.mkstemp(
-        dir=parent, prefix=f".{target.name}.", suffix=".tmp"
-    )
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    write_file_atomic(target, content.encode("utf-8"), mode=0o600)
 
 
 def _safe_segment(value: str) -> str:

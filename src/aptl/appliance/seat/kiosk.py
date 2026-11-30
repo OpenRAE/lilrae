@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import html
-import os
-import secrets
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -15,6 +13,7 @@ from aptl.appliance.seat.errors import SeatLauncherError
 from aptl.appliance.seat.namespace import enter_private_network
 from aptl.appliance.seat.models import SeatRecord
 from aptl.appliance.seat.persistence import load_seat_record
+from aptl.utils.atomic_write import write_file_atomic
 
 
 def _kiosk_login_token(seat_root: Path, record: SeatRecord) -> str | None:
@@ -130,14 +129,7 @@ def open_participant_kiosk(
                    '<meta http-equiv="refresh" content="0;url=' + html.escape(login, quote=True)
                    + '">').encode()
         bootstrap = bootstrap_directory / "login.html"
-        temporary = bootstrap_directory / (".login-" + secrets.token_hex(8))
-        try:
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(payload)
-            os.replace(temporary, bootstrap)
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_file_atomic(bootstrap, payload)
         plan = KioskLaunchPlan(argv=(*plan.argv[:-1], bootstrap.absolute().as_uri()), url=plan.url)
     try:
         subprocess.Popen(
