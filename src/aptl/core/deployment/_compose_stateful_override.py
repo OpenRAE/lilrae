@@ -7,9 +7,9 @@ from pathlib import Path
 import yaml
 
 from aptl.core.credentials import (
-    _atomic_write_secure,
     _canonical_generated_path,
-    _ensure_secure_dir,
+    ensure_rendered_dir,
+    write_rendered_file,
 )
 from aptl.core.deployment._compose_runtime_config import compose_literal
 from aptl.core.deployment._compose_stateful_constants import STATEFUL_OVERRIDE_RELPATH
@@ -36,8 +36,8 @@ def write_stateful_override(
             scenario_root,
             STATEFUL_OVERRIDE_RELPATH,
         )
-        _ensure_secure_dir(override_path.parent)
-        _atomic_write_secure(
+        ensure_rendered_dir(override_path.parent)
+        write_rendered_file(
             override_path,
             yaml.dump(compose_literal(payload), Dumper=StatefulDumper, sort_keys=True),
         )

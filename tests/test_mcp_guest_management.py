@@ -145,7 +145,7 @@ def test_guest_enrollment_publishes_private_forced_keys_and_rejects_bad_inventor
     )
     if admitted_projection:
         from aptl.core.mcp_policy import McpRunAdmission
-        from aptl.core._soc_ca_io import _atomic_write
+        from aptl.utils.atomic_write import write_file_atomic
 
         selected = ("aptl-red",)
         (tmp_path / ".mcp.json").write_text(json.dumps({
@@ -155,7 +155,11 @@ def test_guest_enrollment_publishes_private_forced_keys_and_rejects_bad_inventor
             run_id=run_id, pack=record.scenario_pack,
             server_ids=selected, container_aliases=(("aptl-kali",),),
         )
-        _atomic_write(tmp_path / ".aptl/mcp-admission.json", admission.model_dump_json().encode(), mode=0o600)
+        write_file_atomic(
+            tmp_path / ".aptl/mcp-admission.json",
+            admission.model_dump_json().encode(),
+            make_parents=True,
+        )
     output = tmp_path / "transport"
     binding = preparation.prepare_guest_transport(request, output)
     assert binding.run_id == run_id

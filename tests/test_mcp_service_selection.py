@@ -168,7 +168,7 @@ def test_guest_admission_projection_retains_exact_reduced_inventory(tmp_path):
 
 
 def test_run_admission_is_bound_to_its_run_and_mcp_selection(tmp_path):
-    from aptl.core._soc_ca_io import _atomic_write
+    from aptl.utils.atomic_write import write_file_atomic
     from aptl.core.mcp_policy import McpRunAdmission
     from aptl.workbench.preparation import load_run_admission
 
@@ -187,10 +187,10 @@ def test_run_admission_is_bound_to_its_run_and_mcp_selection(tmp_path):
             server_ids=server_ids,
             container_aliases=(),
         )
-        _atomic_write(
+        write_file_atomic(
             tmp_path / ".aptl/mcp-admission.json",
             admission.model_dump_json().encode(),
-            mode=0o600,
+            make_parents=True,
         )
 
     write(("aptl-red",))

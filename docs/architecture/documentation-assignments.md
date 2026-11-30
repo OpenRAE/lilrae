@@ -210,7 +210,9 @@ A requirement's front matter determines lifecycle state; Reference classificatio
 | [`docs/architecture/issue-1504-managed-opencode-preflight.md`](issue-1504-managed-opencode-preflight.md) | #1667 | Reference (source record) | Repository entry | Earlier reader routes |
 | [`docs/architecture/issue-1510-code-quality-design.md`](issue-1510-code-quality-design.md) | #1667 | Explanation | Explanation | Earlier reader routes |
 | [`docs/architecture/issue-1510-code-quality-preflight.md`](issue-1510-code-quality-preflight.md) | #1667 | Reference (source record) | Reference | Earlier reader routes |
+| [`docs/architecture/issue-1511-shared-concerns-preflight.md`](issue-1511-shared-concerns-preflight.md) | #1511 | Explanation | Explanation | New guardrails |
 | [`docs/architecture/issue-1512-redaction-rules-design.md`](issue-1512-redaction-rules-design.md) | #1512 | Explanation | Explanation | Source interfaces |
+| [`docs/architecture/issue-1826-atomic-writes-design.md`](issue-1826-atomic-writes-design.md) | #1826 | Explanation | Explanation | New design |
 | [`docs/architecture/issue-1584-go-cutover-preflight.md`](issue-1584-go-cutover-preflight.md) | #1667 | Reference (source record) | Reference | Earlier reader routes |
 | [`docs/architecture/issue-1593-go-cutover-schedules-preflight.md`](issue-1593-go-cutover-schedules-preflight.md) | #1667 | Reference (source record) | Repository entry | Earlier reader routes |
 | [`docs/architecture/issue-1603-raes-11-module-locations-preflight.md`](issue-1603-raes-11-module-locations-preflight.md) | #1667 | Reference (source record) | Reference | Earlier reader routes |

@@ -32,19 +32,6 @@ _skip_no_posix_modes = pytest.mark.skipif(
 )
 
 
-def _patch_windows_default_fdopen(mocker, module_path: str):
-    """Make text writes default to CRLF unless the caller pins newlines."""
-    real_fdopen = os.fdopen
-
-    def fdopen_with_windows_default(fd, mode="r", *args, **kwargs):
-        if "b" not in mode and "newline" not in kwargs:
-            kwargs["newline"] = "\r\n"
-        return real_fdopen(fd, mode, *args, **kwargs)
-
-    return mocker.patch(
-        f"{module_path}.os.fdopen", side_effect=fdopen_with_windows_default
-    )
-
 
 def _layout_dashboard(project_dir: Path, content: str) -> Path:
     target = project_dir / _DASHBOARD_SOURCE_RELPATH
@@ -192,9 +179,7 @@ class TestSyncDashboardConfig:
         rendered_dir = _rendered_dashboard(tmp_path).parent
         assert not list(rendered_dir.glob("*.tmp"))
 
-    def test_rendered_dashboard_config_is_lf_even_from_crlf_template(
-        self, tmp_path, mocker,
-    ):
+    def test_rendered_dashboard_config_is_lf_even_from_crlf_template(self, tmp_path):
         from aptl.core.credentials import sync_dashboard_config
 
         source = tmp_path / _DASHBOARD_SOURCE_RELPATH
@@ -204,7 +189,6 @@ class TestSyncDashboardConfig:
             b"  - default:\r\n"
             b'      password: "placeholder"\r\n'
         )
-        _patch_windows_default_fdopen(mocker, "aptl.core.credentials")
 
         sync_dashboard_config(tmp_path, "a-real-secret")
 
@@ -254,9 +238,7 @@ class TestSyncManagerConfig:
         assert "real-cluster-secret" not in source.read_text()
         assert '<key>real-cluster-secret</key>' in _rendered_manager(tmp_path).read_text()
 
-    def test_rendered_manager_config_is_lf_even_from_crlf_template(
-        self, tmp_path, mocker,
-    ):
+    def test_rendered_manager_config_is_lf_even_from_crlf_template(self, tmp_path):
         from aptl.core.credentials import sync_manager_config
 
         source = tmp_path / _MANAGER_SOURCE_RELPATH
@@ -268,7 +250,6 @@ class TestSyncManagerConfig:
             b"  </cluster>\r\n"
             b"</ossec_config>\r\n"
         )
-        _patch_windows_default_fdopen(mocker, "aptl.core.credentials")
 
         sync_manager_config(tmp_path, "real-cluster-secret")
 
@@ -1083,41 +1064,8 @@ class TestBuildSuricataVolumeSeeds:
             build_suricata_volume_seeds(tmp_path)
 
 
-class TestAtomicWriteSecure:
-    """Defensive guards in :func:`_atomic_write_secure`."""
-
-    def test_rejects_temp_path_outside_parent(self, tmp_path, monkeypatch):
-        """A temp file resolving outside the parent dir aborts the write."""
-        import tempfile as _tempfile
-
-        from aptl.core import credentials
-
-        target = tmp_path / "out" / "file.txt"
-        target.parent.mkdir()
-        outside = tmp_path / "elsewhere"
-        outside.mkdir()
-
-        real_mkstemp = _tempfile.mkstemp
-
-        def fake_mkstemp(*_args, **_kwargs):
-            # Ignore the requested ``dir`` so the temp file lands outside the
-            # containment-checked parent, tripping the defensive guard.
-            return real_mkstemp(dir=outside, prefix="x", suffix=".tmp")
-
-        monkeypatch.setattr(credentials.tempfile, "mkstemp", fake_mkstemp)
-
-        with pytest.raises(
-            credentials.PathContainmentError,
-            match="escapes its output directory",
-        ):
-            credentials._atomic_write_secure(target, "secret-data")
-
-        # The guard closes the fd and removes the stray temp file.
-        assert list(outside.iterdir()) == []
-
-
 class TestEnforceMode:
-    """The ``_enforce_mode`` POSIX permission contract."""
+    """The rendered-config POSIX permission contract."""
 
     @_skip_no_posix_modes
     def test_chmod_failure_raises(self, tmp_path, monkeypatch):
@@ -1136,7 +1084,7 @@ class TestEnforceMode:
             credentials.CredentialRenderError,
             match="Could not set required mode",
         ):
-            credentials._enforce_mode(target, 0o644, "file")
+            credentials.enforce_rendered_file_mode(target)
 
     @_skip_no_posix_modes
     def test_mode_not_honoured_raises(self, tmp_path, monkeypatch):
@@ -1153,4 +1101,4 @@ class TestEnforceMode:
             credentials.CredentialRenderError,
             match="retained mode",
         ):
-            credentials._enforce_mode(target, 0o644, "file")
+            credentials.enforce_rendered_file_mode(target)

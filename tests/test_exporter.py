@@ -191,7 +191,7 @@ class TestExportLocal:
 
     @pytest.mark.parametrize(
         "failure_target",
-        ["aptl.core.exporter.tarfile.TarFile.add", "aptl.core.exporter.os.replace"],
+        ["aptl.core.exporter.tarfile.TarFile.add", "aptl.utils.atomic_write.os.replace"],
     )
     def test_failed_export_preserves_old_archive_and_cleans_candidate(
         self, tmp_path, failure_target
