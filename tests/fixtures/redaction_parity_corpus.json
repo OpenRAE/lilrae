@@ -732,5 +732,77 @@
     "name": "kv_empty_quoted_value_kept",
     "input": "password=\"\"",
     "expected": "password=\"\""
+  },
+  {
+    "name": "dict_passed_outcome_kept",
+    "input": {
+      "passed": true,
+      "password": "hunter2"
+    },
+    "expected": {
+      "passed": true,
+      "password": "[REDACTED]"
+    }
+  },
+  {
+    "name": "usage_record_kept",
+    "input": {
+      "tokens": {
+        "input": 1200,
+        "output": 85,
+        "reasoning": 40,
+        "total": 1325,
+        "cache": {
+          "read": 900,
+          "write": 0
+        }
+      }
+    },
+    "expected": {
+      "tokens": {
+        "input": 1200,
+        "output": 85,
+        "reasoning": 40,
+        "total": 1325,
+        "cache": {
+          "read": 900,
+          "write": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "usage_record_with_credential_redacted",
+    "input": {
+      "tokens": {
+        "input": 1200,
+        "output": 85,
+        "reasoning": 40,
+        "total": 1325,
+        "cache": {
+          "read": 900,
+          "write": 0
+        },
+        "api_key": "private-credential"
+      }
+    },
+    "expected": {
+      "tokens": "[REDACTED]"
+    }
+  },
+  {
+    "name": "usage_record_null_cache_redacted",
+    "input": {
+      "tokens": {
+        "input": 1200,
+        "output": 85,
+        "reasoning": 40,
+        "total": 1325,
+        "cache": null
+      }
+    },
+    "expected": {
+      "tokens": "[REDACTED]"
+    }
   }
 ]

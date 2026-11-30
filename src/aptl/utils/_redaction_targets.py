@@ -46,7 +46,7 @@ def _ends_target(text: str, index: int) -> bool:
     return index == len(text) or text[index].isspace() or text[index] in ";|&"
 
 
-class _TargetMatch:
+class TargetMatch:
     """The parts of ``re.Match`` that the redaction replacers read."""
 
     def __init__(self, text: str, spans: tuple[tuple[int, int], ...]) -> None:
@@ -75,7 +75,7 @@ class ImpacketTargetPattern:
         # A quoted value with no closing quote fails; a bare value just stops.
         self._no_unit = -1 if quote else 0
 
-    def sub(self, repl: Callable[[_TargetMatch], str], text: str) -> str:
+    def sub(self, repl: Callable[[TargetMatch], str], text: str) -> str:
         """Replace each match as ``re.Pattern.sub`` with a callable does."""
         parts: list[str] = []
         cursor = 0
@@ -86,9 +86,9 @@ class ImpacketTargetPattern:
         parts.append(text[cursor:])
         return "".join(parts)
 
-    def _matches(self, text: str) -> list[_TargetMatch]:
+    def _matches(self, text: str) -> list[TargetMatch]:
         """Return the matches that do not overlap, from left to right."""
-        matches: list[_TargetMatch] = []
+        matches: list[TargetMatch] = []
         ends: dict[int, int] = {}
         cursor = 0
         # A target starts where a run of user characters starts, and a colon
@@ -106,14 +106,14 @@ class ImpacketTargetPattern:
 
     def _match_at(
         self, text: str, start: int, user_end: int, ends: dict[int, int]
-    ) -> _TargetMatch | None:
+    ) -> TargetMatch | None:
         """Return the target that starts at ``start``, if one does."""
         value = self._value_span(text, user_end, ends)
         host_end = _host_end(text, value[2]) if value else None
         if value is None or host_end is None:
             return None
         spans = ((start, host_end), (start, user_end), value[:2], (value[2] + 1, host_end))
-        return _TargetMatch(text, spans)
+        return TargetMatch(text, spans)
 
     def _value_span(
         self, text: str, user_end: int, ends: dict[int, int]

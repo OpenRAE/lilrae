@@ -13,6 +13,7 @@ vi.mock('aptl-mcp-common', async () => {
   return {
     redact: redaction.redact,
     experimentNoRedactActive: redaction.experimentNoRedactActive,
+    isFlagCredentialTool: redaction.isFlagCredentialTool,
     resolveActiveRunDir: runs.resolveActiveRunDir,
     mcpSideDir: runs.mcpSideDir,
   };

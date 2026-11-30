@@ -180,6 +180,11 @@ call-site filtering:
 - Tests must assert both the safe output shape and absence of representative
   known lab defaults/API tokens in JSON and span attributes.
 
+The [2026-11-15 update to ADR-029](adr-029-control-plane-secret-handling.md#status-update2026-11-15)
+supersedes the original run-store and evidence-persistence guidance.
+The run store preserves the supplied content. Evidence capture applies
+redaction when its capture binding requires it.
+
 ## Consequences
 
 ### Positive

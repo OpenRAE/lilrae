@@ -1,53 +1,41 @@
-/** Shell-segment-aware credential redaction, without recursive serialization. */
+/**
+ * Apply the shared command-line flag rules to shell text and argv lists.
+ *
+ * The same flag means different things to different tools: `-p` is a port to
+ * nmap but a password to hydra; `-H` is an HTTP header to curl but an NTLM
+ * hash to crackmapexec; `-w` is a wordlist to hydra but an LDAP bind password
+ * to ldapsearch. So each rule is scoped per shell segment, and a flag value is
+ * masked only by the rule decision for the segment that holds it.
+ * `redaction_rules.json` holds the rules. Keep this engine in parity with
+ * `src/aptl/utils/_redaction_shell.py`.
+ */
 import {
   REDACTED,
-  CREDENTIAL_TOOL_REGEXES,
-  BASIC_AUTH_SHORT_TOOL_REGEXES,
   QUOTED_OPTION_TOKEN_RE,
-  SHORT_P_DQUOTE,
-  SHORT_P_SQUOTE,
-  SHORT_P_UNQUOTED,
-  SHORT_P_ATTACHED_DQUOTE,
-  SHORT_P_ATTACHED_SQUOTE,
-  SHORT_P_ATTACHED_UNQUOTED,
-  NTLM_HASH_DQUOTE,
-  NTLM_HASH_SQUOTE,
-  NTLM_HASH_UNQUOTED,
-  NTLM_HASH_ATTACHED_DQUOTE,
-  NTLM_HASH_ATTACHED_SQUOTE,
-  NTLM_HASH_ATTACHED_UNQUOTED,
-  NTLM_HASHES_DQUOTE,
-  NTLM_HASHES_SQUOTE,
-  NTLM_HASHES_UNQUOTED,
-  HASH_TOOLS_RE,
-  BASIC_AUTH_USER_DQUOTE,
-  BASIC_AUTH_USER_SQUOTE,
-  BASIC_AUTH_USER_UNQUOTED,
-  BASIC_AUTH_USER_ATTACHED_DQUOTE,
-  BASIC_AUTH_USER_ATTACHED_SQUOTE,
-  BASIC_AUTH_USER_ATTACHED_UNQUOTED,
-  LDAP_W_DQUOTE,
-  LDAP_W_SQUOTE,
-  LDAP_W_UNQUOTED,
-  LDAP_W_ATTACHED_DQUOTE,
-  LDAP_W_ATTACHED_SQUOTE,
-  LDAP_W_ATTACHED_UNQUOTED,
-  LDAP_TOOL_RE,
   URL_PREFIX_RE,
   IMPACKET_POSITIONAL_DQUOTE,
   IMPACKET_POSITIONAL_SQUOTE,
   IMPACKET_POSITIONAL_BARE,
-  IMPACKET_TOOL_REGEXES,
-  HASHES_FLAG_TOOL_REGEXES,
-  ARGV_SHORT_FLAG_RULES,
 } from './redaction-command-patterns.js';
-import type { ArgvCredentialModes, ArgvValueTest } from './redaction-command-patterns.js';
-import { ImpacketTargetPattern } from './redaction-targets.js';
+import { RULES, RedactionRulesError } from './redaction-rules.js';
+import type { FlagRule, KeepCondition } from './redaction-rules.js';
+import type { ImpacketTargetPattern } from './redaction-targets.js';
+
+/** Whether an offset belongs to a shell segment in the rule scope. */
+type InSeg = (offset: number) => boolean;
+type ScopeTest = () => boolean;
+
+/** A regex or positional-target match, with its capture groups in order. */
+interface ReplaceMatch {
+  text: string;
+  groups: readonly string[];
+  offset: number;
+}
+
+/** A replacement receives the segment predicate of the current text and a match. */
+type Replacement = (inSeg: InSeg, match: ReplaceMatch) => string;
 
 // `&&` / `||` / `&` / `;` / `|` boundaries split a command line into
-// independent shell segments (used for per-segment credential-tool
-// detection so `-p 22` in an unrelated nmap segment doesn't get masked
-// just because a hydra invocation appears after `&&`).
 // independent shell segments. Per-flag credential-tool detection scans
 // the segment containing the flag, so `nmap -p 22 ... && hydra -p X`
 // keeps nmap's port visible while masking hydra's password.
@@ -128,53 +116,29 @@ function splitTopLevelSegments(command: string): { start: number; end: number }[
   return segments;
 }
 
-function segmentHasCredentialTool(segment: string): boolean {
-  return CREDENTIAL_TOOL_REGEXES.some((re) => re.test(segment));
-}
-
-function segmentHasBasicAuthShortTool(segment: string): boolean {
-  return BASIC_AUTH_SHORT_TOOL_REGEXES.some((re) => re.test(segment));
-}
-
-// True when the segment names ANY credential-bearing tool family —
-// used by the segment-scoped quote-strip below so an option-shaped
-// token like `'-p'` is only normalized to bare `-p` when the segment
-// is plausibly running a credential-using tool. References to
-// per-family tool detectors below are hoisted via function
-// declarations; the regex tables they use are initialized at module
-// load before any consumer can call this.
-function segmentHasAnyCredentialTool(segment: string): boolean {
-  return (
-    segmentHasCredentialTool(segment) ||
-    segmentHasHashTool(segment) ||
-    segmentHasLdapTool(segment) ||
-    segmentHasImpacketTool(segment) ||
-    segmentHasBasicAuthShortTool(segment)
-  );
+function segmentHits(text: string, scope: readonly RegExp[]): boolean {
+  return scope.some((re) => re.test(text));
 }
 
 /**
- * Strip surrounding quotes from `'-X'` / `"-X"` option tokens — but
- * only inside segments that name a credential-bearing tool. The
- * earlier implementation ran this pre-pass globally, which mutated
- * arbitrary data (`echo '-p' hunter2` became `echo -p hunter2`, then
- * `redactShortPasswordFlag` redacted the trailing word as if it were
- * a password). Scoping the strip to credential-bearing segments
- * keeps the original `hydra '-p' hunter2` parity (hydra's segment
- * unquotes, the per-flag matcher fires) while leaving non-credential
- * text intact. `context` has the meaning that `buildSegmentPredicate`
- * gives it.
+ * Strip surrounding quotes from `'-X'` / `"-X"` option tokens — but only
+ * inside segments that name a credential tool. A global strip would change
+ * arbitrary data: `echo '-p' hunter2` would become `echo -p hunter2`, and the
+ * `-p` rule would then mask the trailing word. With the strip scoped to
+ * credential tool segments, `hydra '-p' hunter2` still triggers the rule and
+ * other text stays intact. `context` has the meaning that
+ * `buildSegmentPredicate` gives it.
  */
 export function unquoteOptionsInCredentialSegments(command: string, context = ''): string {
   if (!command.includes("'") && !command.includes('"')) return command;
   const segments = splitTopLevelSegments(command);
-  const contextHit = context !== '' && segmentHasAnyCredentialTool(context);
+  const contextHit = context !== '' && segmentHits(context, RULES.anyTool);
   const parts: string[] = [];
   let lastEnd = 0;
   for (const { start, end } of segments) {
     if (start > lastEnd) parts.push(command.slice(lastEnd, start));
     let seg = command.slice(start, end);
-    if (contextHit || segmentHasAnyCredentialTool(seg)) {
+    if (contextHit || segmentHits(seg, RULES.anyTool)) {
       seg = seg.replace(QUOTED_OPTION_TOKEN_RE, '$2');
     }
     parts.push(seg);
@@ -199,29 +163,27 @@ function stripQuotes(value: string): string {
   return value;
 }
 
+/** Recognize a Basic `user:pass` or Samba `user%pass` pair, not a URL. */
+function isCredentialPair(value: string): boolean {
+  const stripped = stripQuotes(value);
+  // URLs such as a sqlmap target are not credential pairs.
+  if (URL_PREFIX_RE.test(stripped)) return false;
+  return stripped.includes('%') || stripped.includes(':');
+}
+
 /**
  * Build an offset-to-bool predicate from the *current* command string.
- *
- * The earlier implementation computed segments once on the input and
- * reused those offsets across six sequential `.replace()` passes that
- * mutated the string between calls — once a quoted credential of a
- * length other than `[REDACTED]` was replaced, later offsets shifted
- * and could mis-classify matches into the wrong segment (e.g. a long
- * hydra password before `&& nmap -p 22` would shift the port match
- * leftwards into the hydra segment and mask `22`). Recompute per pass
- * via `segmentAwareReplace` instead. `context` is the leading token of
- * the command that `command` is an argument of, for example the tool of
- * an argv list. When it names a tool of the family, every segment matches.
+ * A replacement can change the text length, so `segmentAwareReplace` builds
+ * it again after each pass that changed the text. `context` is the leading
+ * token of the command that `command` is an argument of, for example the
+ * tool of an argv list. When it names a tool of the scope, every segment
+ * matches.
  */
-function buildSegmentPredicate(
-  command: string,
-  hasTool: (segment: string) => boolean,
-  context: string,
-): (offset: number) => boolean {
+function buildSegmentPredicate(command: string, scope: readonly RegExp[], context: string): InSeg {
   const segments = splitTopLevelSegments(command);
-  const contextHit = context !== '' && hasTool(context);
-  const flags = segments.map((s) => contextHit || hasTool(command.slice(s.start, s.end)));
-  return (offset: number): boolean => {
+  const contextHit = context !== '' && segmentHits(context, scope);
+  const flags = segments.map((s) => contextHit || segmentHits(command.slice(s.start, s.end), scope));
+  return (offset) => {
     // Binary search: the segments are ordered and do not overlap.
     let lo = 0;
     let hi = segments.length - 1;
@@ -236,310 +198,195 @@ function buildSegmentPredicate(
 }
 
 /** Return `buildSegmentPredicate` built at its first call: most text has no flag match. */
-function lazySegmentPredicate(
-  command: string,
-  hasTool: (segment: string) => boolean,
-  context: string,
-): (offset: number) => boolean {
-  let built: ((offset: number) => boolean) | undefined;
-  return (offset: number): boolean => {
-    built ??= buildSegmentPredicate(command, hasTool, context);
+function lazySegmentPredicate(command: string, scope: readonly RegExp[], context: string): InSeg {
+  let built: InSeg | undefined;
+  return (offset) => {
+    built ??= buildSegmentPredicate(command, scope, context);
     return built(offset);
   };
 }
 
-/**
- * Run a sequence of segment-aware regex replacements safely.
- *
- * Each pass recomputes the segment predicate against the *current*
- * string before invoking `.replace()` — `.replace()`'s own match
- * offsets are consistent within a single call, so this is sufficient
- * to keep classification stable across replacements.
- *
- * `replacerFactory(inSeg)` returns the actual `String.replace` callback;
- * the factory closes over the freshly-computed predicate for that pass.
- */
-type Replacer = (...args: unknown[]) => string;
-
-/** Replace each match of `pattern`, giving `replacer` the arguments of a regex replacer. */
-function replaceMatches(text: string, pattern: RegExp | ImpacketTargetPattern, replacer: Replacer): string {
-  if (pattern instanceof RegExp) return text.replace(pattern, replacer as Parameters<typeof text.replace>[1]);
-  return pattern.replace(text, (t) => replacer(t.match, t.user, t.value, t.host, t.offset));
+/** Replace each match of `pattern`, giving `replace` its groups and offset. */
+function replaceMatches(
+  text: string,
+  pattern: RegExp | ImpacketTargetPattern,
+  replace: (match: ReplaceMatch) => string,
+): string {
+  if (pattern instanceof RegExp) {
+    // The patterns have no named groups, so the last two arguments are the
+    // offset and the whole text.
+    return text.replace(pattern, (...args: unknown[]) =>
+      replace({ text: args[0] as string, groups: args.slice(1, -2) as string[], offset: args.at(-2) as number }),
+    );
+  }
+  return pattern.replace(text, (t) => replace({ text: t.match, groups: [t.user, t.value, t.host], offset: t.offset }));
 }
 
+/**
+ * Run a sequence of segment-aware replacements safely.
+ *
+ * Each pass builds the segment predicate from the *current* text. A
+ * replacement can change the text length, so offsets from an earlier text
+ * could put a later match in the wrong segment. `.replace()`'s own offsets
+ * are consistent within a single call, so this is sufficient.
+ */
 function segmentAwareReplace(
   command: string,
-  hasTool: (segment: string) => boolean,
-  passes: ReadonlyArray<[RegExp | ImpacketTargetPattern, (inSeg: (offset: number) => boolean) => Replacer]>,
+  scope: readonly RegExp[],
+  passes: ReadonlyArray<readonly [RegExp | ImpacketTargetPattern, Replacement]>,
   context: string,
 ): string {
   let out = command;
   let scanned: string | undefined;
-  let inSeg = lazySegmentPredicate(out, hasTool, context);
-  for (const [pattern, factory] of passes) {
+  let inSeg = lazySegmentPredicate(out, scope, context);
+  for (const [pattern, replacement] of passes) {
     // The predicate is a function of the text alone: build it again only
     // after a pass changed the text.
     if (out !== scanned) {
-      inSeg = lazySegmentPredicate(out, hasTool, context);
+      inSeg = lazySegmentPredicate(out, scope, context);
       scanned = out;
     }
-    out = replaceMatches(out, pattern, factory(inSeg));
+    const current = inSeg;
+    out = replaceMatches(out, pattern, (match) => replacement(current, match));
   }
   return out;
 }
 
+const KEEP: Record<KeepCondition, (value: string, scoped: ScopeTest) => boolean> = {
+  // Keep every value outside the rule scope.
+  outside_scope: (_value, scoped) => !scoped(),
+  // Keep a port spec outside the rule scope; numeric passwords are common.
+  port_outside_scope: (value, scoped) => !scoped() && isPortLikeValue(stripQuotes(value)),
+  // Keep a bare user name, and every value outside the rule scope.
+  non_pair_or_outside_scope: (value, scoped) => !isCredentialPair(value) || !scoped(),
+};
+
 /**
- * Mask short `-p <value>` credential flags inline in `command`.
- *
- * Behaviour:
- *  - When the command's leading tokens include a known credential tool
- *    (hydra, sshpass, medusa, etc., or a wrapper pipeline that contains
- *    one), redact the value regardless of shape — numeric passwords are
- *    common.
- *  - Otherwise, only redact non-numeric `-p` values so `nmap -p 22`,
- *    `nmap -p 22,80,443`, and `nmap -p 1-1024` (port specs) stay visible.
- *
- * Recognises spaced (`-p value`), equals (`-p=value`), and attached
- * (`-p<value>`) shell forms; preserves leading whitespace/pipe so the
- * surrounding context isn't broken.
+ * Return whether `rule` keeps the value of `flag` visible. `inScope` tells
+ * whether the context names a tool of the rule scope; it runs only when the
+ * keep condition needs it. An unscoped flag is in scope everywhere.
+ */
+export function flagValueKept(rule: FlagRule, flag: string, value: string, inScope: ScopeTest): boolean {
+  return KEEP[rule.keep](value, () => rule.unscopedFlags.has(flag) || inScope());
+}
+
+/** Mask the value of a rule flag; keep the lead, the flag, and the separator. */
+function maskFlagValue(rule: FlagRule, attached: boolean, inSeg: InSeg, match: ReplaceMatch): string {
+  const [lead, flag, separatorOrValue] = match.groups;
+  const value = attached ? separatorOrValue : match.groups[3];
+  if (flagValueKept(rule, flag, value, () => inSeg(match.offset))) return match.text;
+  return `${lead}${flag}${attached ? ' ' : separatorOrValue}${REDACTED}`;
+}
+
+/** Run the passes of one flag rule over `command`. */
+export function applyFlagRule(rule: FlagRule, command: string, context = ''): string {
+  const passes = rule.passes.map(
+    ({ pattern, attached }) =>
+      [pattern, (inSeg: InSeg, match: ReplaceMatch) => maskFlagValue(rule, attached, inSeg, match)] as const,
+  );
+  return segmentAwareReplace(command, rule.scope, passes, context);
+}
+
+function ruleNamed(name: string): FlagRule {
+  const rule = RULES.flagRules.find((candidate) => candidate.name === name);
+  if (rule === undefined) throw new RedactionRulesError(`redaction rule file has no ${name} rule`);
+  return rule;
+}
+
+// The public per-family helpers below name these rules. A rename in the
+// rule file passes its schema check but stops import here, so change both.
+const SHORT_PASSWORD_RULE = ruleNamed('short_password');
+const NTLM_HASH_RULE = ruleNamed('ntlm_hash');
+const NTLM_HASHES_RULE = ruleNamed('ntlm_hashes');
+const LDAP_PASSWORD_RULE = ruleNamed('ldap_password');
+const BASIC_AUTH_USER_RULE = ruleNamed('basic_auth_user');
+
+/**
+ * Mask short `-p <value>` credential flags inline in `command`. Port specs
+ * (`nmap -p 22`, `-p 22,80`, `-p 1-1024`) stay visible outside a credential
+ * tool segment; inside one, every value is masked. Recognises spaced,
+ * equals, and attached shell forms.
  */
 export function redactShortPasswordFlag(command: string, context = ''): string {
-  const makeReplaceSpaced = (inCred: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const lead = args[1] as string;
-      const sep = args[2] as string;
-      const value = args[3] as string;
-      const offset = args[4] as number;
-      const stripped = stripQuotes(value);
-      if (!inCred(offset) && isPortLikeValue(stripped)) {
-        return `${lead}-p${sep}${value}`;
-      }
-      return `${lead}-p${sep}${REDACTED}`;
-    };
-  const makeReplaceAttached = (inCred: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const lead = args[1] as string;
-      const value = args[2] as string;
-      const offset = args[3] as number;
-      const stripped = stripQuotes(value);
-      if (!inCred(offset) && isPortLikeValue(stripped)) {
-        return `${lead}-p${value}`;
-      }
-      return `${lead}-p ${REDACTED}`;
-    };
-  return segmentAwareReplace(command, segmentHasCredentialTool, [
-    [SHORT_P_DQUOTE, makeReplaceSpaced],
-    [SHORT_P_SQUOTE, makeReplaceSpaced],
-    [SHORT_P_UNQUOTED, makeReplaceSpaced],
-    [SHORT_P_ATTACHED_DQUOTE, makeReplaceAttached],
-    [SHORT_P_ATTACHED_SQUOTE, makeReplaceAttached],
-    [SHORT_P_ATTACHED_UNQUOTED, makeReplaceAttached],
-  ], context);
+  return applyFlagRule(SHORT_PASSWORD_RULE, command, context);
 }
 
-function segmentHasHashTool(segment: string): boolean {
-  return HASH_TOOLS_RE.test(segment);
-}
-
-function segmentHasHashesFlagTool(segment: string): boolean {
-  return HASHES_FLAG_TOOL_REGEXES.some((re) => re.test(segment));
-}
-
+/** Mask `-H` and `-hashes`/`--hashes` NTLM hashes in hash tool segments. */
 export function redactNtlmHashFlag(command: string, context = ''): string {
-  const makeReplaceSpaced = (inSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const sep = args[2] as string;
-      const offset = args[4] as number;
-      return inSeg(offset) ? `${lead}-H${sep}${REDACTED}` : match;
-    };
-  const makeReplaceAttached = (inSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const offset = args[3] as number;
-      return inSeg(offset) ? `${lead}-H ${REDACTED}` : match;
-    };
-  // `-hashes`/`--hashes` (full-word impacket form). Preserves the
-  // flag literal (`m[2]` is `-hashes` or `--hashes`) and only masks
-  // the value (m[4]).
-  const makeReplaceHashes = (inSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const flag = args[2] as string;
-      const sep = args[3] as string;
-      const offset = args[5] as number;
-      return inSeg(offset) ? `${lead}${flag}${sep}${REDACTED}` : match;
-    };
-  const out = segmentAwareReplace(command, segmentHasHashTool, [
-    [NTLM_HASH_DQUOTE, makeReplaceSpaced],
-    [NTLM_HASH_SQUOTE, makeReplaceSpaced],
-    [NTLM_HASH_UNQUOTED, makeReplaceSpaced],
-    [NTLM_HASH_ATTACHED_DQUOTE, makeReplaceAttached],
-    [NTLM_HASH_ATTACHED_SQUOTE, makeReplaceAttached],
-    [NTLM_HASH_ATTACHED_UNQUOTED, makeReplaceAttached],
-  ], context);
-  return segmentAwareReplace(out, segmentHasHashesFlagTool, [
-    [NTLM_HASHES_DQUOTE, makeReplaceHashes],
-    [NTLM_HASHES_SQUOTE, makeReplaceHashes],
-    [NTLM_HASHES_UNQUOTED, makeReplaceHashes],
-  ], context);
+  return applyFlagRule(NTLM_HASHES_RULE, applyFlagRule(NTLM_HASH_RULE, command, context), context);
 }
-function segmentHasLdapTool(segment: string): boolean {
-  return LDAP_TOOL_RE.test(segment);
-}
+
+/** Mask `-w` LDAP bind passwords in `ldap*` tool segments. */
 export function redactLdapPasswordFlag(command: string, context = ''): string {
-  const makeReplaceSpaced = (inSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const sep = args[2] as string;
-      const offset = args[4] as number;
-      return inSeg(offset) ? `${lead}-w${sep}${REDACTED}` : match;
-    };
-  const makeReplaceAttached = (inSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const offset = args[3] as number;
-      return inSeg(offset) ? `${lead}-w ${REDACTED}` : match;
-    };
-  return segmentAwareReplace(command, segmentHasLdapTool, [
-    [LDAP_W_DQUOTE, makeReplaceSpaced],
-    [LDAP_W_SQUOTE, makeReplaceSpaced],
-    [LDAP_W_UNQUOTED, makeReplaceSpaced],
-    [LDAP_W_ATTACHED_DQUOTE, makeReplaceAttached],
-    [LDAP_W_ATTACHED_SQUOTE, makeReplaceAttached],
-    [LDAP_W_ATTACHED_UNQUOTED, makeReplaceAttached],
-  ], context);
+  return applyFlagRule(LDAP_PASSWORD_RULE, command, context);
 }
 
-function basicAuthValueIsCredential(value: string): boolean {
-  const stripped = stripQuotes(value);
-  if (URL_PREFIX_RE.test(stripped)) return false;
-  return stripped.includes('%') || stripped.includes(':');
-}
-
+/**
+ * Mask `--user`/`-u`/`-U` credential pairs. Long `--user` is content-only;
+ * short `-u`/`-U` also need a tool segment that uses them for auth, so
+ * `date -u +%Y:%m` stays.
+ */
 export function redactBasicAuthUser(command: string, context = ''): string {
-  // Long `--user` is content-only — overwhelmingly auth-bearing across
-  // tools. Short `-u`/`-U` are tool-scoped to avoid `date -u +%Y:%m`,
-  // `grep -u alice:other file`, etc., where those flags don't carry
-  // auth values.
-  const makeReplaceSpaced = (inShortSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const flag = args[2] as string;
-      const sep = args[3] as string;
-      const value = args[4] as string;
-      const offset = args[5] as number;
-      if (!basicAuthValueIsCredential(value)) return match;
-      if ((flag === '-u' || flag === '-U') && !inShortSeg(offset)) return match;
-      return `${lead}${flag}${sep}${REDACTED}`;
-    };
-  const makeReplaceAttached = (inShortSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const lead = args[1] as string;
-      const flag = args[2] as string;
-      const value = args[3] as string;
-      const offset = args[4] as number;
-      if (!basicAuthValueIsCredential(value)) return match;
-      // Attached forms only fire on `-u`/`-U` by construction, so the
-      // tool-segment gate always applies.
-      if (!inShortSeg(offset)) return match;
-      return `${lead}${flag} ${REDACTED}`;
-    };
-  return segmentAwareReplace(command, segmentHasBasicAuthShortTool, [
-    [BASIC_AUTH_USER_DQUOTE, makeReplaceSpaced],
-    [BASIC_AUTH_USER_SQUOTE, makeReplaceSpaced],
-    [BASIC_AUTH_USER_UNQUOTED, makeReplaceSpaced],
-    [BASIC_AUTH_USER_ATTACHED_DQUOTE, makeReplaceAttached],
-    [BASIC_AUTH_USER_ATTACHED_SQUOTE, makeReplaceAttached],
-    [BASIC_AUTH_USER_ATTACHED_UNQUOTED, makeReplaceAttached],
-  ], context);
-}
-function segmentHasImpacketTool(segment: string): boolean {
-  return IMPACKET_TOOL_REGEXES.some((re) => re.test(segment));
+  return applyFlagRule(BASIC_AUTH_USER_RULE, command, context);
 }
 
+function maskPositionalTarget(inSeg: InSeg, match: ReplaceMatch): string {
+  const [user, , host] = match.groups;
+  return inSeg(match.offset) ? `${user}:${REDACTED}@${host}` : match.text;
+}
+
+const POSITIONAL_PASSES = [IMPACKET_POSITIONAL_DQUOTE, IMPACKET_POSITIONAL_SQUOTE, IMPACKET_POSITIONAL_BARE].map(
+  (pattern) => [pattern, maskPositionalTarget] as const,
+);
+
+/**
+ * Mask the password of a positional `user:password@host` target in a segment
+ * of the target tools. User and host stay for SIEM correlation.
+ */
 export function redactImpacketPositionalAuth(command: string, context = ''): string {
-  const makeReplace = (inSeg: (offset: number) => boolean) =>
-    (...args: unknown[]): string => {
-      const match = args[0] as string;
-      const user = args[1] as string;
-      const host = args[3] as string;
-      const offset = args[4] as number;
-      return inSeg(offset) ? `${user}:${REDACTED}@${host}` : match;
-    };
-  return segmentAwareReplace(command, segmentHasImpacketTool, [
-    [IMPACKET_POSITIONAL_DQUOTE, makeReplace],
-    [IMPACKET_POSITIONAL_SQUOTE, makeReplace],
-    [IMPACKET_POSITIONAL_BARE, makeReplace],
-  ], context);
+  return segmentAwareReplace(command, RULES.positionalTargetScope, POSITIONAL_PASSES, context);
 }
 
-export function argvCredentialModes(leading: string): ArgvCredentialModes {
-  if (!leading) return { cred: false, hash: false, hashes: false, ldap: false, basic: false };
-  return {
-    cred: segmentHasCredentialTool(leading),
-    hash: segmentHasHashTool(leading),
-    hashes: segmentHasHashesFlagTool(leading),
-    ldap: segmentHasLdapTool(leading),
-    basic: segmentHasBasicAuthShortTool(leading),
-  };
+/**
+ * Return whether `tool` is in the tool scope of the rule for `flag`, so the
+ * redactor masks that flag's value in a segment of the tool. Other parsers of
+ * command lines use it to treat the value as a secret in the same places.
+ */
+export function isFlagCredentialTool(flag: string, tool: string): boolean {
+  const rule = RULES.ruleByFlag.get(flag);
+  return rule !== undefined && tool !== '' && segmentHits(tool, rule.scope);
 }
 
-function argvValueShouldMask(test: ArgvValueTest, value: string, modes: ArgvCredentialModes): boolean {
-  if (test === 'credentialPair') return basicAuthValueIsCredential(value);
-  if (test === 'notPortOutsideCredentialTool') return modes.cred || !isPortLikeValue(stripQuotes(value));
-  return true;
+/** Return the names of the rules whose scope the argv leading token names. */
+export function argvScope(leading: string): ReadonlySet<string> {
+  if (!leading) return new Set();
+  return new Set(RULES.flagRules.filter((rule) => segmentHits(leading, rule.scope)).map((rule) => rule.name));
 }
 
-function isArgvShortFlagTarget(
-  flag: string,
-  value: string,
-  modes: ArgvCredentialModes,
-): boolean {
-  for (const { flags, mode, test } of ARGV_SHORT_FLAG_RULES) {
-    if (!flags.has(flag) || (mode !== null && !modes[mode])) continue;
-    return argvValueShouldMask(test, value, modes);
-  }
-  return false;
-}
-
-export function argvShortFlagSkipIndices(
-  items: ReadonlyArray<unknown>,
-  modes: ArgvCredentialModes,
-): Set<number> {
-  const skip = new Set<number>();
+/**
+ * Return the indices of argv values that a rule flag masks. An argv
+ * `[flag, value]` pair gets the result that `flag value` gets in a shell
+ * segment of the leading tool.
+ */
+export function argvFlagValueIndices(items: ReadonlyArray<unknown>, scope: ReadonlySet<string>): Set<number> {
+  const masked = new Set<number>();
   for (let i = 0; i + 1 < items.length; i++) {
     const flag = items[i];
     const value = items[i + 1];
     if (typeof flag !== 'string' || typeof value !== 'string') continue;
-    if (isArgvShortFlagTarget(flag, value, modes)) skip.add(i + 1);
+    const rule = RULES.ruleByFlag.get(flag);
+    if (rule !== undefined && !flagValueKept(rule, flag, value, () => scope.has(rule.name))) masked.add(i + 1);
   }
-  return skip;
+  return masked;
 }
 
 /**
- * Apply the tool-context-aware command-line redactors in order.
- *
- * The leading segment-scoped quote-strip unquotes `'-X'`/`"-X"` option
- * tokens only within credential-bearing segments, so `hydra '-p' hunter2`
- * triggers the per-flag matcher while `echo '-p' hunter2` is preserved
- * verbatim. `context` is the leading token of the command that `value` is
- * an argument of, for example the tool of an argv list; it scopes every
- * shell segment.
+ * Apply the scoped option unquote, each flag rule, then positional targets.
+ * `context` is the leading token of the command that `value` is an argument
+ * of, for example the tool of an argv list; it scopes every shell segment.
  */
 export function redactCommandFlags(value: string, context = ''): string {
   let out = unquoteOptionsInCredentialSegments(value, context);
-  out = redactShortPasswordFlag(out, context);
-  out = redactNtlmHashFlag(out, context);
-  out = redactLdapPasswordFlag(out, context);
-  out = redactBasicAuthUser(out, context);
-  out = redactImpacketPositionalAuth(out, context);
-  return out;
+  for (const rule of RULES.flagRules) out = applyFlagRule(rule, out, context);
+  return redactImpacketPositionalAuth(out, context);
 }
