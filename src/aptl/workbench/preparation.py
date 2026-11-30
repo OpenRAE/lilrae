@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aptl.backends.raes_evidence_acquisition import load_active_transcript_authorities
 from aptl.backends.raes_profiles import normalized_identifier_aliases
-from aptl.core._soc_ca_io import _atomic_write
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.core.config import AptlConfig, load_config
 from aptl.core.mcp_policy import McpRunAdmission, configured_server_ids
 from aptl.core.deployment.docker_compose import DockerComposeBackend
@@ -212,7 +212,13 @@ def refresh_access(binding_path: Path, output: Path) -> SeatAccessRecord:
         binding.access, observe_guest(binding), run_id=binding.run_id
     )
     record = binding.access.model_copy(update={"observed_at": datetime.now(UTC)})
-    _atomic_write(output, (record.model_dump_json() + "\n").encode(), mode=0o600)
+    write_file_atomic(
+        output,
+        (record.model_dump_json() + "\n").encode(),
+        mode=0o600,
+        verify_mode=True,
+        make_parents=True,
+    )
     return record
 
 
@@ -242,7 +248,13 @@ def _revoke_locked(binding_path: Path, grant_id: str) -> None:
         for grant in binding.grants
     )
     updated = binding.model_copy(update={"grants": grants})
-    _atomic_write(binding_path, (updated.model_dump_json() + "\n").encode(), mode=0o600)
+    write_file_atomic(
+        binding_path,
+        (updated.model_dump_json() + "\n").encode(),
+        mode=0o600,
+        verify_mode=True,
+        make_parents=True,
+    )
 
 
 def _enrolled_grants(
@@ -310,4 +322,10 @@ def _write_transport_files(
         "sshd_config": policy,
         **{grant.grant_id + ".grant.json": grant.model_dump_json() for grant in grants},
     }.items():
-        _atomic_write(output / name, (content + "\n").encode(), mode=0o600)
+        write_file_atomic(
+            output / name,
+            (content + "\n").encode(),
+            mode=0o600,
+            verify_mode=True,
+            make_parents=True,
+        )

@@ -43,6 +43,7 @@ from aptl.core.archival.layout import (
 )
 from aptl.core.archival.verify import SealVerificationError, verify_sealed_archive
 from aptl.core.runstore import _validate_id, _validate_relative_path
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.utils.logging import get_logger
 from aptl.utils.pathsafe import (
     PathContainmentError,
@@ -253,30 +254,7 @@ class DiscoveryIndex:
             verified.append(self._render_line(_EVENT_COMMITTED, entry))
         payload = b"".join(verified)
         with self._locked() as dir_fd:
-            tmp_name = f".{INDEX_JOURNAL_NAME}.{os.getpid()}.tmp"
-            self._atomic_replace_journal(dir_fd, tmp_name, payload)
-
-    @staticmethod
-    def _atomic_replace_journal(dir_fd: int, tmp_name: str, payload: bytes) -> None:
-        """Write ``payload`` to a temp file and atomically rename it over the journal."""
-        # Start from a clean temp name (a crashed predecessor may have left one).
-        try:
-            os.unlink(tmp_name, dir_fd=dir_fd)
-        except FileNotFoundError:
-            pass
-        fd = os.open(
-            tmp_name,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-            0o600,
-            dir_fd=dir_fd,
-        )
-        try:
-            write_all(fd, payload)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.rename(tmp_name, INDEX_JOURNAL_NAME, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-        os.fsync(dir_fd)
+            write_file_atomic(INDEX_JOURNAL_NAME, payload, dir_fd=dir_fd)
 
     # -- internals ---------------------------------------------------------
 

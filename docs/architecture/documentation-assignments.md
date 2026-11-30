@@ -210,6 +210,9 @@ A requirement's front matter determines lifecycle state; Reference classificatio
 | [`docs/architecture/issue-1504-managed-opencode-preflight.md`](issue-1504-managed-opencode-preflight.md) | #1667 | Reference (source record) | Repository entry | Earlier reader routes |
 | [`docs/architecture/issue-1510-code-quality-design.md`](issue-1510-code-quality-design.md) | #1667 | Explanation | Explanation | Earlier reader routes |
 | [`docs/architecture/issue-1510-code-quality-preflight.md`](issue-1510-code-quality-preflight.md) | #1667 | Reference (source record) | Reference | Earlier reader routes |
+| [`docs/architecture/issue-1511-shared-concerns-preflight.md`](issue-1511-shared-concerns-preflight.md) | #1511 | Explanation | Explanation | New guardrails |
+| [`docs/architecture/issue-1512-redaction-rules-design.md`](issue-1512-redaction-rules-design.md) | #1512 | Explanation | Explanation | Source interfaces |
+| [`docs/architecture/issue-1826-atomic-writes-design.md`](issue-1826-atomic-writes-design.md) | #1826 | Explanation | Explanation | New design |
 | [`docs/architecture/issue-1584-go-cutover-preflight.md`](issue-1584-go-cutover-preflight.md) | #1667 | Reference (source record) | Reference | Earlier reader routes |
 | [`docs/architecture/issue-1593-go-cutover-schedules-preflight.md`](issue-1593-go-cutover-schedules-preflight.md) | #1667 | Reference (source record) | Repository entry | Earlier reader routes |
 | [`docs/architecture/issue-1603-raes-11-module-locations-preflight.md`](issue-1603-raes-11-module-locations-preflight.md) | #1667 | Reference (source record) | Reference | Earlier reader routes |
@@ -1290,6 +1293,7 @@ Edit maintained text at its existing owner. Do not hand-edit generated releases.
 | `mcp/aptl-mcp-common/src/lilrae-tool-outcome.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/src/redaction-command-patterns.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/src/redaction-commands.ts` | Repository source | Source interfaces |
+| `mcp/aptl-mcp-common/src/redaction-rules.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/src/redaction.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/src/runs.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/src/server.ts` | Repository source | Source interfaces |
@@ -1319,6 +1323,7 @@ Edit maintained text at its existing owner. Do not hand-edit generated releases.
 | `mcp/aptl-mcp-common/tests/http-insecure.test.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/tests/http.test.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/tests/redaction.parity.test.ts` | Repository source | Source interfaces |
+| `mcp/aptl-mcp-common/tests/redaction-rules.test.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/tests/redaction.test.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/tests/runs.test.ts` | Repository source | Source interfaces |
 | `mcp/aptl-mcp-common/tests/server-hook.test.ts` | Repository source | Source interfaces |
@@ -2039,6 +2044,7 @@ Edit maintained text at its existing owner. Do not hand-edit generated releases.
 | `src/aptl/utils/_pathsafe_read.py` | Repository source | Source interfaces |
 | `src/aptl/utils/_redaction_grants.py` | Repository source | Source interfaces |
 | `src/aptl/utils/_redaction_patterns.py` | Repository source | Source interfaces |
+| `src/aptl/utils/_redaction_rules.py` | Repository source | Source interfaces |
 | `src/aptl/utils/_redaction_segments.py` | Repository source | Source interfaces |
 | `src/aptl/utils/_redaction_shell.py` | Repository source | Source interfaces |
 | `src/aptl/utils/curl_safe.py` | Repository source | Source interfaces |
@@ -2050,6 +2056,7 @@ Edit maintained text at its existing owner. Do not hand-edit generated releases.
 | `src/aptl/utils/placeholders.py` | Repository source | Source interfaces |
 | `src/aptl/utils/probe_execution.py` | Repository source | Source interfaces |
 | `src/aptl/utils/redaction.py` | Repository source | Source interfaces |
+| `src/aptl/utils/redaction_rules.json` | Repository source | Source interfaces |
 | `src/aptl/utils/shell.py` | Repository source | Source interfaces |
 | `src/aptl/utils/strict_json.py` | Repository source | Source interfaces |
 | `src/aptl/validation/__init__.py` | Repository source | Source interfaces |
@@ -2651,6 +2658,7 @@ Edit maintained text at its existing owner. Do not hand-edit generated releases.
 | `tests/test_redaction.py` | Repository source | Source interfaces |
 | `tests/test_redaction_fuzz.py` | Repository source | Source interfaces |
 | `tests/test_redaction_parity.py` | Repository source | Source interfaces |
+| `tests/test_redaction_rules.py` | Repository source | Source interfaces |
 | `tests/test_regular_file_readers.py` | Repository source | Source interfaces |
 | `tests/test_retained_enrollment.py` | Repository source | Source interfaces |
 | `tests/test_runstore.py` | Repository source | Source interfaces |

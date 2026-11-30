@@ -37,8 +37,6 @@ private sibling modules.
 
 from __future__ import annotations
 
-import errno
-import itertools
 import os
 import shutil
 import stat
@@ -57,12 +55,13 @@ from aptl.utils._pathsafe_core import (
     REASON_SYMLINK,
     REASON_TRAVERSAL,
     PathContainmentError,
-    _open_base_fd,
-    _open_dir_nofollow,
-    _open_dir_nofollow_or_create,
-    _split_components,
-    _walk_to_parent,
+    open_base_fd,
+    open_dir_nofollow,
+    open_dir_nofollow_or_create,
+    split_components,
+    walk_to_parent,
 )
+from aptl.utils.atomic_write import StagedFile, open_staged_file, write_all
 from aptl.utils._pathsafe_read import (
     listdir_contained_nofollow,
     open_contained_nofollow,
@@ -90,6 +89,7 @@ __all__ = [
     "read_contained_nofollow",
     "remove_contained_nofollow",
     "replace_private_nofollow",
+    "stage_nofollow",
     "write_all",
     "validate_relative_path",
     "remove_tree_contained_nofollow",
@@ -99,18 +99,18 @@ __all__ = [
 
 def validate_relative_path(value: str) -> str:
     """Validate a locator before pathlib can normalize ambiguous components."""
-    _split_components(value)
+    split_components(value)
     return value
 
 
 def remove_tree_contained_nofollow(base_dir: Path, relative_path: Path) -> None:
     """Remove a tree through its checked parent; never follow ancestor links."""
-    components = _split_components(relative_path)
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(relative_path)
+    base_fd = open_base_fd(base_dir)
     parent_fd = base_fd
     try:
-        parent_fd = _walk_to_parent(
-            components[:-1], base_fd, open_dir=_open_dir_nofollow,
+        parent_fd = walk_to_parent(
+            components[:-1], base_fd, open_dir=open_dir_nofollow,
         )
         shutil.rmtree(components[-1], dir_fd=parent_fd)
     finally:
@@ -121,11 +121,11 @@ def remove_tree_contained_nofollow(base_dir: Path, relative_path: Path) -> None:
 
 def open_private_dir_contained_nofollow(base_dir: Path, relative_path: Path) -> int:
     """Create/open private state with non-writable ancestors beneath a trusted root."""
-    components = _split_components(relative_path)
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(relative_path)
+    base_fd = open_base_fd(base_dir)
     result_fd = base_fd
     try:
-        result_fd = _walk_to_parent(
+        result_fd = walk_to_parent(
             components,
             base_fd,
             open_dir=lambda component, parent: _open_restricted_dir(
@@ -142,34 +142,11 @@ def open_private_dir_contained_nofollow(base_dir: Path, relative_path: Path) -> 
         os.close(base_fd)
 
 
-#: Per-process monotonic counter for unique temporary publish names. Combined
-#: with the PID it makes create-once temp inodes collision-free without needing
-#: a wall clock or randomness.
-_TMP_COUNTER = itertools.count()
-
 #: Mode bits that let anyone but the owner reach a directory, and the bits that
 #: let them rename entries in it. :func:`replace_private_nofollow` clears the
 #: first on the leaf's parent and the second on every directory above it.
 _GROUP_OR_OTHER_ACCESS = 0o077
 _GROUP_OR_OTHER_WRITE = 0o022
-
-
-def write_all(fd: int, data: bytes) -> None:
-    """Write every byte of ``data`` to ``fd``, looping over short writes.
-
-    ``os.write`` is permitted to accept fewer bytes than offered (POSIX), so a
-    single call is not a durable-write primitive. A refusal to make progress
-    (``0`` bytes on a non-empty buffer) is an error rather than a silent partial
-    seal.
-    """
-    view = memoryview(data)
-    total = 0
-    length = len(view)
-    while total < length:
-        written = os.write(fd, view[total:])
-        if written <= 0:
-            raise OSError(errno.EIO, "short write while sealing archive file")
-        total += written
 
 
 def create_exclusive_nofollow(
@@ -200,19 +177,16 @@ def create_exclusive_nofollow(
     decides the idempotency policy (e.g. compare-then-accept on a byte
     match via :func:`read_contained_nofollow`).
     """
-    components = _split_components(relative_path)
+    components = split_components(relative_path)
     dir_components = components[:-1]
     leaf_component = components[-1]
-    base_fd = _open_base_fd(base_dir)
+    base_fd = open_base_fd(base_dir)
     parent_fd = base_fd
     try:
-        parent_fd = _walk_to_parent(
-            dir_components, base_fd, open_dir=_open_dir_nofollow_or_create
+        parent_fd = walk_to_parent(
+            dir_components, base_fd, open_dir=open_dir_nofollow_or_create
         )
-        _atomic_publish(parent_fd, leaf_component, data)
-        # Durably link the new entry into its directory: an fsync of the file
-        # alone does not guarantee the dirent is persisted.
-        os.fsync(parent_fd)
+        _publish(parent_fd, leaf_component, data, create_once=True)
     finally:
         if parent_fd != base_fd:
             os.close(parent_fd)
@@ -254,26 +228,18 @@ def replace_private_nofollow(
     A failed or interrupted write removes the temporary inode and leaves the
     previous file, if any, unchanged.
     """
-    components = _split_components(relative_path)
+    components = split_components(relative_path)
     leaf_component = components[-1]
-    base_fd = _open_base_fd(base_dir)
+    base_fd = open_base_fd(base_dir)
     parent_fd = base_fd
     try:
-        parent_fd = _walk_to_parent(
+        parent_fd = walk_to_parent(
             components[:-1], base_fd, open_dir=_open_restricted_dir
         )
         if parent_fd != base_fd:
             _restrict_directory(parent_fd, _GROUP_OR_OTHER_ACCESS, owned=True)
         _existing_regular_leaf(parent_fd, leaf_component, "replace")
-        tmp_name = _write_temp_leaf(parent_fd, leaf_component, data)
-        try:
-            os.rename(
-                tmp_name, leaf_component, src_dir_fd=parent_fd, dst_dir_fd=parent_fd
-            )
-        except BaseException:
-            _discard_temp_leaf(tmp_name, parent_fd)
-            raise
-        os.fsync(parent_fd)
+        _publish(parent_fd, leaf_component, data, create_once=False)
     finally:
         if parent_fd != base_fd:
             os.close(parent_fd)
@@ -283,7 +249,7 @@ def replace_private_nofollow(
 def _open_restricted_dir(component: str, parent_fd: int, *, owned: bool = False) -> int:
     """Open or create one directory component that only its owner can rename in."""
 
-    fd = _open_dir_nofollow_or_create(component, parent_fd)
+    fd = open_dir_nofollow_or_create(component, parent_fd)
     try:
         _restrict_directory(fd, _GROUP_OR_OTHER_WRITE, owned=owned)
     except BaseException:
@@ -328,14 +294,14 @@ def remove_contained_nofollow(base_dir: Path | str, relative_path: str | Path) -
     symlinked component or leaf (``REASON_SYMLINK``), or a leaf that is not a
     regular file (``REASON_NOT_REGULAR_FILE``); nothing is removed then.
     """
-    components = _split_components(relative_path)
+    components = split_components(relative_path)
     leaf_component = components[-1]
-    base_fd = _open_base_fd(base_dir)
+    base_fd = open_base_fd(base_dir)
     parent_fd = base_fd
     try:
         try:
-            parent_fd = _walk_to_parent(
-                components[:-1], base_fd, open_dir=_open_dir_nofollow
+            parent_fd = walk_to_parent(
+                components[:-1], base_fd, open_dir=open_dir_nofollow
             )
         except PathContainmentError as exc:
             if exc.reason == REASON_NOT_FOUND:
@@ -380,80 +346,28 @@ def _existing_regular_leaf(parent_fd: int, leaf_component: str, action: str) -> 
     return True
 
 
-def _atomic_publish(parent_fd: int, leaf_component: str, data: bytes) -> None:
-    """Write ``data`` to a temp inode under ``parent_fd``, fsync, then link it
-    into place as ``leaf_component`` with no-replace semantics.
+def stage_nofollow(parent_fd: int, hint: str) -> StagedFile:
+    """Open an owner-only staged file under ``parent_fd`` for a later publication.
 
-    The temporary name is unlinked whether the publish succeeds or fails, so a
-    failed/aborted write never strands a partial file. ``FileExistsError`` from
-    the final link (the leaf already exists) propagates unwrapped for the
-    create-once caller's idempotency policy.
+    Raises :class:`PathContainmentError` (``REASON_OPEN_FAILED``) when the
+    staged file cannot be created.
     """
-    tmp_name = _write_temp_leaf(parent_fd, leaf_component, data)
     try:
-        # Atomic, no-replace publication: linkat fails with EEXIST if the final
-        # name already exists, so two racing writers cannot clobber each other
-        # and a create-once conflict surfaces as FileExistsError.
-        os.link(
-            tmp_name,
-            leaf_component,
-            src_dir_fd=parent_fd,
-            dst_dir_fd=parent_fd,
-            follow_symlinks=False,
-        )
-    finally:
-        _discard_temp_leaf(tmp_name, parent_fd)
-
-
-def _write_temp_leaf(parent_fd: int, leaf_component: str, data: bytes) -> str:
-    """Write and fsync ``data`` to a fresh temp inode beside ``leaf_component``.
-
-    Returns the temporary name. If writing fails or is interrupted, the
-    temporary inode is removed before the error propagates.
-    """
-    tmp_name = f".{leaf_component}.{os.getpid()}.{next(_TMP_COUNTER)}.tmp"
-    tmp_fd, tmp_name = _create_temp_leaf(tmp_name, parent_fd)
-    try:
-        try:
-            write_all(tmp_fd, data)
-            os.fsync(tmp_fd)
-        finally:
-            os.close(tmp_fd)
-    except BaseException:
-        _discard_temp_leaf(tmp_name, parent_fd)
-        raise
-    return tmp_name
-
-
-def _discard_temp_leaf(tmp_name: str, parent_fd: int) -> None:
-    """Remove a temporary publish inode; an already-absent one is fine."""
-
-    try:
-        os.unlink(tmp_name, dir_fd=parent_fd)
-    except FileNotFoundError:
-        pass
-
-
-def _create_temp_leaf(tmp_name: str, parent_fd: int) -> tuple[int, str]:
-    """Create-exclusive-open the temporary publish inode under ``parent_fd``.
-
-    Retries once under a fresh name if a stale temp with the same name exists
-    (a crashed same-PID predecessor); any other failure is a containment error.
-    """
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-    try:
-        try:
-            return os.open(tmp_name, flags, 0o600, dir_fd=parent_fd), tmp_name
-        except FileExistsError:
-            try:
-                os.unlink(tmp_name, dir_fd=parent_fd)
-            except OSError:
-                pass
-            retry_name = f"{tmp_name}.{next(_TMP_COUNTER)}"
-            return os.open(retry_name, flags, 0o600, dir_fd=parent_fd), retry_name
+        return open_staged_file(parent_fd, hint=hint)
     except OSError as exc:
-        # A non-EEXIST failure of the first open, or any failure of the retry
-        # (including an EEXIST on the fresh unique name), is a containment error.
         raise PathContainmentError(
             REASON_OPEN_FAILED, f"cannot create temporary publish inode: {exc}"
         ) from exc
+
+
+def _publish(
+    parent_fd: int, leaf_component: str, data: bytes, *, create_once: bool
+) -> None:
+    """Publish ``data`` as ``leaf_component`` relative to ``parent_fd``.
+
+    The staged file and the directory are synced. A create-once conflict
+    raises ``FileExistsError`` unwrapped for the caller's idempotency policy.
+    """
+    with stage_nofollow(parent_fd, leaf_component) as staged:
+        staged.handle.write(data)
+        staged.publish(leaf_component, create_once=create_once)

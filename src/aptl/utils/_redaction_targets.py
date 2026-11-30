@@ -46,7 +46,7 @@ def _ends_target(text: str, index: int) -> bool:
     return index == len(text) or text[index].isspace() or text[index] in ";|&"
 
 
-class _TargetMatch:
+class TargetMatch:
     """The parts of ``re.Match`` that the redaction replacers read."""
 
     def __init__(self, text: str, spans: tuple[tuple[int, int], ...]) -> None:
@@ -90,7 +90,7 @@ class ImpacketTargetPattern:
         # A quoted value with no closing quote fails; a bare value just stops.
         self._no_unit = -1 if quote else 0
 
-    def sub(self, repl: Callable[[_TargetMatch], str], text: str) -> str:
+    def sub(self, repl: Callable[[TargetMatch], str], text: str) -> str:
         """Replace each match as ``re.Pattern.sub`` with a callable does."""
         parts: list[str] = []
         cursor = 0
@@ -101,9 +101,9 @@ class ImpacketTargetPattern:
         parts.append(text[cursor:])
         return "".join(parts)
 
-    def _matches(self, text: str) -> list[_TargetMatch]:
+    def _matches(self, text: str) -> list[TargetMatch]:
         """Return the matches that do not overlap, from left to right."""
-        matches: list[_TargetMatch] = []
+        matches: list[TargetMatch] = []
         scan = _ValueScan()
         hosts: dict[int, int | None] = {}
         cursor = 0
@@ -127,7 +127,7 @@ class ImpacketTargetPattern:
         user_end: int,
         scan: _ValueScan,
         hosts: dict[int, int | None],
-    ) -> _TargetMatch | None:
+    ) -> TargetMatch | None:
         """Return the target that starts at ``start``, if one does.
 
         ``hosts`` keeps the host result of each ``@``, also a rejection, so
@@ -143,7 +143,7 @@ class ImpacketTargetPattern:
         if value is None or host_end is None:
             return None
         spans = ((start, host_end), (start, user_end), value[:2], (value[2] + 1, host_end))
-        return _TargetMatch(text, spans)
+        return TargetMatch(text, spans)
 
     def _value_span(
         self, text: str, user_end: int, scan: _ValueScan

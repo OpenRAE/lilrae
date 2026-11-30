@@ -8,12 +8,12 @@ The Go port (#1558) copies the result.
 
 | Component | Python | TypeScript | Change |
 | --- | --- | --- | --- |
-| Segments and tool families | `utils/_redaction_segments.py`, `utils/redaction.py` | `redaction-commands.ts` | A newline ends a segment. Classification also tests the text after quote removal. |
+| Segments and tool groups | `utils/_redaction_segments.py` (`segment_hits`) | `redaction-commands.ts` (`segmentHits`) | A newline ends a segment. Classification also tests the text after quote removal. |
 | Command scan | `utils/redaction.py` | `redaction.ts` | Scans the whole string once. The 64 KiB windows go. |
 | Impacket targets | `utils/_redaction_targets.py` | `redaction-targets.ts` | Keeps the last value scan and the host result of each `@`. |
 | Grant erasure | `utils/_redaction_grants.py` | none | Decodes bytes, then erases the grants. |
 
-The public entry points, the rule tables, and the pass order do not change.
+The public entry points, the shared rule file `redaction_rules.json` (#1849), and the pass order do not change.
 
 ## Quoted program names
 
@@ -29,7 +29,7 @@ A family that either text names applies to the segment.
 Thus no segment loses a family that it has today.
 
 The argument-list path classifies its leading element with the same helper.
-The unquoting of quoted option tokens uses the same helper too.
+The unquoting of quoted option tokens and `isFlagCredentialTool` use the same helper too.
 
 A quoted mention in data can now select a family, for example `echo "nxc"`.
 An unquoted mention, for example `echo nxc`, already selects it.

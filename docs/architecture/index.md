@@ -81,6 +81,8 @@ Current explanations and successor ADRs determine which design remains applicabl
 - [Issue #1705 TechVault Capture Context Design](issue-1705-techvault-capture-context-design.md)
 - [Issue #1689 Native Acquisition Phase](issue-1689-native-acquisition-phase-preflight.md)
 - [Issue #1421 RPT Capture](issue-1421-rpt-capture-preflight.md)
+- [Issue #1511 Shared Concerns Preflight](issue-1511-shared-concerns-preflight.md)
+- [Issue #1826 Atomic Writes and File Modes Design](issue-1826-atomic-writes-design.md)
 - [Issue #1510 Code Quality Architecture Preflight](issue-1510-code-quality-preflight.md)
 - [Issue #1510 Code Quality Architecture Design](issue-1510-code-quality-design.md)
 - [Issue #1465 Released Structural Factorial Experiment Tuple](issue-1465-released-experiment-tuple-preflight.md)

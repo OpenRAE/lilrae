@@ -20,12 +20,12 @@ from typing import BinaryIO
 from aptl.utils._pathsafe_core import (
     REASON_NOT_REGULAR_FILE,
     PathContainmentError,
-    _open_base_fd,
-    _open_dir_nofollow,
-    _open_dir_nofollow_or_create,
-    _reason_for,
-    _split_components,
-    _walk,
+    open_base_fd,
+    open_dir_nofollow,
+    open_dir_nofollow_or_create,
+    reason_for,
+    split_components,
+    walk,
 )
 
 
@@ -47,7 +47,7 @@ def _open_dir_traverse_nofollow(component: str, parent_fd: int) -> int:
         return os.open(component, flags, dir_fd=parent_fd)
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"rejected path component {component!r}: {exc}",
         ) from exc
 
@@ -63,7 +63,7 @@ def _open_leaf_read_nofollow(component: str, parent_fd: int) -> int:
         fd = os.open(component, flags, dir_fd=parent_fd)
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"rejected path component {component!r}: {exc}",
         ) from exc
     st = os.fstat(fd)
@@ -94,10 +94,10 @@ def open_contained_nofollow(
     not a regular file. Every intermediate directory descriptor is closed;
     only the leaf descriptor is returned (open) on success.
     """
-    components = _split_components(relative_path)
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(relative_path)
+    base_fd = open_base_fd(base_dir)
     try:
-        leaf_fd = _walk(
+        leaf_fd = walk(
             components,
             base_fd,
             open_dir=_open_dir_traverse_nofollow,
@@ -131,7 +131,7 @@ def _open_leaf_dir_nofollow(component: str, parent_fd: int) -> int:
         return os.open(component, flags, dir_fd=parent_fd)
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"rejected path component {component!r}: {exc}",
         ) from exc
 
@@ -152,10 +152,10 @@ def listdir_contained_nofollow(
     ``..`` component; a symlinked component; a missing component; or a leaf that
     is not a directory (surfaced as its ``os.open`` failure reason).
     """
-    components = _split_components(relative_path)
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(relative_path)
+    base_fd = open_base_fd(base_dir)
     try:
-        dir_fd = _walk(
+        dir_fd = walk(
             components,
             base_fd,
             open_dir=_open_dir_traverse_nofollow,
@@ -184,10 +184,10 @@ def open_dir_contained_nofollow(
     Raises :class:`PathContainmentError` for an absolute/``.``/``..``/empty/NUL
     component, a symlinked component, or (when ``create`` is false) a missing one.
     """
-    components = _split_components(relative_dir)
-    opener = _open_dir_nofollow_or_create if create else _open_dir_nofollow
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(relative_dir)
+    opener = open_dir_nofollow_or_create if create else open_dir_nofollow
+    base_fd = open_base_fd(base_dir)
     try:
-        return _walk(components, base_fd, open_dir=opener, open_leaf=opener)
+        return walk(components, base_fd, open_dir=opener, open_leaf=opener)
     finally:
         os.close(base_fd)
