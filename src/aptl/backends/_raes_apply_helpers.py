@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from aptl.core.runstore import RunStorageBackend
 
 
-def _blocked_plan_outcome(
+def blocked_plan_outcome(
     execution_plan: ExecutionPlan,
     scenario_path: Path | None,
 ) -> AcesStartOutcome | None:
@@ -46,7 +46,7 @@ def _blocked_plan_outcome(
     )
 
 
-def _with_backend_failure_diagnostics(
+def with_backend_failure_diagnostics(
     target: RuntimeTarget,
     diagnostics: list[Diagnostic],
 ) -> list[Diagnostic]:
@@ -74,7 +74,7 @@ def _with_backend_failure_diagnostics(
     return [*fresh, *diagnostics]
 
 
-def _archive_workflow_runs(
+def archive_workflow_runs(
     snapshot: RuntimeSnapshot,
     run_store: RunStorageBackend | None,
     run_id: str | None,

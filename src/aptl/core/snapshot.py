@@ -165,7 +165,7 @@ def _inspected_networks(info: Mapping[str, Any]) -> dict[str, str]:
     return networks
 
 
-def container_networks(backend: "DeploymentBackend", name: str) -> dict[str, str]:
+def container_networks(backend: DeploymentBackend, name: str) -> dict[str, str]:
     """Return a container's ``{network_name: IPv4 address}`` map.
 
     Public because the lab-start SSH readiness step (``lab.py``) needs
