@@ -25,7 +25,7 @@ from raes.runtime_configuration import (
 from aptl.backends.raes_node_materialization import realize_node
 from aptl.backends.raes_realization_model import NodeRealization
 from aptl.core.deployment.docker_compose import DockerComposeBackend
-from tests.helpers import realized_container_name
+from tests.helpers import realized_container_name, realized_project_name
 
 pytestmark = pytest.mark.integration
 
@@ -211,6 +211,8 @@ def test_dynamic_composition_node_starts_immutably_from_config_id(tmp_path):
 def test_realize_routes_base_container_spec_through_materializer(tmp_path):
     """realize() materializes a base-container-materialized node directly (no compose-up)."""
     from aptl.core.deployment.realization import (
+        DeploymentNetworkAttachment,
+        DeploymentNetworkRealization,
         DeploymentNodeRealization,
         DeploymentRealizationSpec,
     )
@@ -226,13 +228,28 @@ def test_realize_routes_base_container_spec_through_materializer(tmp_path):
         name="e2e-realize",
         service_name=None,
         container_name=None,
-        networks=(),
+        # The native range policy refuses a node on Docker's default bridge,
+        # so the node joins a declared range network.
+        networks=("realize-net",),
+        network_attachments=(
+            DeploymentNetworkAttachment(
+                network="realize-net", ipv4_address="172.31.1.11"
+            ),
+        ),
         os="linux",
         runtime=RuntimeConfiguration(
             packages=[RuntimePackage(manager="apt", name="curl", version="*")],
         ),
     )
-    spec = DeploymentRealizationSpec(profiles=(), nodes=(node,), networks=())
+    spec = DeploymentRealizationSpec(
+        profiles=(),
+        nodes=(node,),
+        networks=(
+            DeploymentNetworkRealization(
+                name="realize-net", cidr="172.31.1.0/24", gateway="172.31.1.1"
+            ),
+        ),
+    )
     # The node is base-container-materialized by shape -- runtime state, no image, no service --
     # so nothing is left for Compose and realize() routes it straight to the
     # generic materializer. (The old whole-spec image_free flag was removed when
@@ -252,6 +269,17 @@ def test_realize_routes_base_container_spec_through_materializer(tmp_path):
     finally:
         subprocess.run(
             ["docker", "rm", "-f", realized_container_name(backend, container)],
+            capture_output=True,
+            text=True,
+        )
+        # A leaked network keeps its subnet and fails the next run.
+        subprocess.run(
+            [
+                "docker",
+                "network",
+                "rm",
+                f"{realized_project_name(backend)}_realize-net",
+            ],
             capture_output=True,
             text=True,
         )
