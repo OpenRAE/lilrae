@@ -4,11 +4,12 @@ LilRAE uses Ground Control for requirements and workflow automation.
 
 ## Execution boundary
 
-Do not run LilRAE commands, lab lifecycle operations, or tests on the
-developer workstation. Run them only in CI or an explicitly approved,
-isolated test VM. Workstation work is limited to source edits, static
-checks, Git operations, and commit hygiene. Remote test runs must still
-use targeted test paths; full suites remain CI-only.
+Run LilRAE commands, lab lifecycle operations, and tests on the developer
+workstation only with the user's permission. Without that permission, run
+them only in CI or an explicitly approved, isolated test VM, and limit
+workstation work to source edits, static checks, Git operations, and commit
+hygiene. Local and remote test runs must use targeted test paths; full suites
+remain CI-only.
 
 ## Ground Control Context
 
@@ -21,8 +22,8 @@ Read these configured values:
 
 - Ground Control project: `aptl`
 - GitHub repo: `OpenRAE/lilrae`
-- Targeted test command in an approved test VM: `bash tools/run-targeted-tests.sh` (changed test files
-  only, or pass explicit test paths)
+- Targeted test command, on the workstation with the user's permission or in an approved test VM:
+  `bash tools/run-targeted-tests.sh` (changed test files only, or pass explicit test paths)
 - Local hygiene command: `pre-commit run` after staging the intended changes
 - Full suites, coverage, whole-tree lint, and whole-tree prose checks: CI/CD
   only
@@ -92,7 +93,8 @@ end-to-end loop. Summary for agents working in this repo:
    their consumers; lifecycle and configuration changes select installed-lab
    qualification. See [CI verification](docs/architecture/ci-verification.md).
 3. **Implement.** Make the code change.
-4. **Verify in an approved test VM or CI.** Run only tests targeted to the changed behavior. Use
+4. **Verify on the workstation with the user's permission, in an approved test VM, or in CI.** Run
+   only tests targeted to the changed behavior. Use
    `bash tools/run-targeted-tests.sh` when the relevant test files changed, or
    pass explicit test paths to that script. Stage the intended changes and run
    `pre-commit run` for rapid hygiene and secret scanning. Do not run bare
