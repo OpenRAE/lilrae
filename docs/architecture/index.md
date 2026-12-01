@@ -84,6 +84,7 @@ These links lead to design constraints and historical records.
 A preflight records a source revision and proposed work; it does not establish delivery or installed qualification.
 Current explanations and successor ADRs determine which design remains applicable.
 
+- [Issue #1846 Redaction Scan Design](issue-1846-redaction-scan-design.md)
 - [Issue #1707 Admitted Participant Smoke Providers](issue-1707-participant-smoke-provider-preflight.md)
 - [Issue #1705 TechVault Capture Context](issue-1705-techvault-capture-context-preflight.md)
 - [Issue #1705 TechVault Capture Context Design](issue-1705-techvault-capture-context-design.md)
@@ -120,6 +121,8 @@ Current explanations and successor ADRs determine which design remains applicabl
 - [Issue #1552 Go Architecture Preflight](issue-1552-go-architecture-preflight.md)
 - [Issue #1553 Go Toolchain Preflight](issue-1553-go-toolchain-preflight.md)
 - [Issue #1553 Go Toolchain Design](issue-1553-go-toolchain-design.md)
+- [Issue #1511 Shared Concerns Preflight](issue-1511-shared-concerns-preflight.md)
+- [Issue #1826 Atomic Writes and File Modes Design](issue-1826-atomic-writes-design.md)
 - [Issue #1510 Code Quality Architecture Preflight](issue-1510-code-quality-preflight.md)
 - [Issue #1510 Code Quality Architecture Design](issue-1510-code-quality-design.md)
 - [Issue #1465 Released Structural Factorial Experiment Tuple](issue-1465-released-experiment-tuple-preflight.md)

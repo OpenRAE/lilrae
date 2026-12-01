@@ -14,9 +14,7 @@ staged file is rejected unless its bytes hash to that digest.
 from __future__ import annotations
 
 import json
-import os
 import re
-import secrets
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +41,7 @@ from aptl.appliance.seat.image_disk_cache import (
     verified_cached_disk,
     write_verification_stamp,
 )
+from aptl.utils.atomic_write import write_file_atomic
 
 _REPOSITORY_COMPONENT = r"[a-z0-9]+(?:(?:[._-]|__)[a-z0-9]+)*"
 _REPOSITORY = re.compile(rf"^{_REPOSITORY_COMPONENT}(?:/{_REPOSITORY_COMPONENT})*$")
@@ -392,16 +391,7 @@ def cache_seat_image_config(
         ("seat-config.json", payload),
         ("seat-config-binding.json", binding),
     ):
-        target = entry / name
-        temporary = entry / f".{name}.{secrets.token_hex(8)}"
-        try:
-            with temporary.open("xb") as handle:
-                handle.write(contents)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary, target)
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_file_atomic(entry / name, contents, mode=None)
     return config, descriptor.config_digest
 
 

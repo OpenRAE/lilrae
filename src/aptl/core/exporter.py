@@ -18,13 +18,12 @@ import errno
 import hashlib
 import io
 import json
-import os
 import tarfile
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aptl.core.archival.legacy_manifest import summarize_manifest
+from aptl.utils.atomic_write import open_staged_file
 from aptl.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -53,16 +52,6 @@ def _ensure_output_dir(output_dir: Path) -> None:
         return
     output_dir.mkdir(mode=_EXPORT_DIR_MODE, parents=True, exist_ok=True)
     output_dir.chmod(_EXPORT_DIR_MODE)
-
-
-def _restrict_open_archive(fd: int) -> None:
-    """Set mode 0600 on the temporary archive, independent of the umask.
-
-    ``mkstemp`` creates an owner-only file but still applies the process umask.
-    On Windows ``os.fchmod`` only sets the read-only flag, and there are no
-    group or other permission bits to drop.
-    """
-    os.fchmod(fd, _EXPORT_FILE_MODE)
 
 
 def _sha256_file(path: Path) -> str:
@@ -131,7 +120,9 @@ def export_local(
 
     The archive is written with mode 0600 and atomically replaces any previous
     archive. A missing ``output_dir`` is created with mode 0700; an existing one
-    keeps its mode.
+    keeps its mode. It is created only after the run's seal verifies and its
+    checksums are computed, so an export that refuses the run leaves no new
+    directory behind (issue #1334).
 
     Args:
         store: The run store containing the run data.
@@ -143,14 +134,15 @@ def export_local(
 
     Raises:
         FileNotFoundError: If the run directory does not exist.
+        SealVerificationError: If the run is sealed and its seal does not verify.
+        PathContainmentError: If a sealed run's file cannot be opened safely,
+            for example because it is a symlink.
         OSError: If a symlink sits at the archive path, or the archive
             cannot be written.
     """
     run_path = store.get_run_path(run_id)
     if not run_path.exists():
         raise FileNotFoundError(f"Run directory not found: {run_path}")
-
-    _ensure_output_dir(output_dir)
 
     # A sealed run is packaged as EXACTLY its verified seal inventory: the seal is
     # verified (marker shape/identity, manifest digest, and every inventory
@@ -164,6 +156,9 @@ def export_local(
         f"{digest}  {name}\n" for name, digest in sorted(checksums.items())
     ).encode("utf-8")
 
+    # Every check that can refuse the run has passed, so the directory is needed.
+    _ensure_output_dir(output_dir)
+
     # Create tar.gz archive; the checksum manifest is a synthetic member added to
     # the archive only, never written back into the run directory.
     archive_name = f"{run_id}.tar.gz"
@@ -176,22 +171,18 @@ def export_local(
 
     # Never write new evidence into an older archive's inode: readers that
     # opened a legacy 0644 file retain access even after its mode is tightened.
-    fd, candidate_name = tempfile.mkstemp(
-        prefix=f".{archive_name}.", suffix=".tmp", dir=output_dir
-    )
-    candidate = Path(candidate_name)
-    try:
-        with os.fdopen(fd, "wb") as raw:
-            _restrict_open_archive(raw.fileno())
-            # Naming the candidate preserves tarfile's self-exclusion when a
-            # legacy run is exported into a directory under its own run tree.
-            with tarfile.open(name=candidate, fileobj=raw, mode="w:gz") as tar:
-                _add_archive_members(tar, run_path, run_id, members, checksums_bytes)
+    with open_staged_file(
+        output_dir, hint=archive_name, mode=_EXPORT_FILE_MODE
+    ) as candidate:
+        # Naming the candidate preserves tarfile's self-exclusion when a
+        # legacy run is exported into a directory under its own run tree.
+        with tarfile.open(
+            name=candidate.temporary_path, fileobj=candidate.handle, mode="w:gz"
+        ) as tar:
+            _add_archive_members(tar, run_path, run_id, members, checksums_bytes)
         # A destination symlink introduced after the check is replaced, never
-        # followed. Close the candidate first so replacement works on Windows.
-        os.replace(candidate, archive_path)
-    finally:
-        candidate.unlink(missing_ok=True)
+        # followed.
+        candidate.publish(archive_name)
 
     log.info("Exported run %s to %s (%d files)", run_id, archive_path, len(checksums))
     return archive_path

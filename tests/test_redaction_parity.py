@@ -10,8 +10,9 @@ divergence hazard (ARCH-386-01 redact-05 / dup-01) that two independent
 redactors otherwise carry, which ADR-035 explicitly forbids (no second
 redaction taxonomy).
 
-To extend coverage, add a case to the corpus generator and regenerate the
-fixture; both languages pick it up automatically.
+To extend coverage, add a case to the corpus; both languages pick it up
+automatically. A failure names the case only: the corpus holds fixture
+secrets, so the test prints no input, output, or diff.
 """
 
 import json
@@ -32,4 +33,5 @@ def test_corpus_is_non_empty():
 
 @pytest.mark.parametrize("case", _CORPUS, ids=[c["name"] for c in _CORPUS])
 def test_redaction_parity_corpus(case):
-    assert redact(case["input"]) == case["expected"]
+    if redact(case["input"]) != case["expected"]:
+        pytest.fail(f"{case['name']}: the redacted value differs from the corpus", pytrace=False)

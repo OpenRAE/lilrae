@@ -486,8 +486,12 @@ def test_settle_deadline_returns_transitional_info_instead_of_hanging(monkeypatc
     clock = iter(
         [0.0, 1.0, helpers._SETTLE_TIMEOUT + 1.0, helpers._SETTLE_TIMEOUT + 2.0]
     )
-    monkeypatch.setattr(helpers.time, "monotonic", lambda: next(clock))
-    monkeypatch.setattr(helpers.time, "sleep", lambda _s: None)
+    # Replace only this module's clock, so no other thread consumes the ticks.
+    monkeypatch.setattr(
+        helpers,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _s: None),
+    )
     backend = _Backend(containers=("aptl-vm",), health="starting")
 
     info = helpers.settled_inspect(backend, "aptl-vm")

@@ -74,7 +74,6 @@ from aptl.core.experiment.trial_plan_models import PlannedTrial, canonicalize_tr
 from aptl.core.flags import verify_token
 from aptl.core.provenance.identity import ProvenanceIdentityError, derive_identity
 from aptl.core.runstore_internals import _canonicalize_payload, _validate_id
-from aptl.core.runtime import workflow_engine
 from aptl.utils.strict_json import loads_strict
 from tests.serialization_owner_schemes import OWNER_SCHEMES, Rejected
 
@@ -281,13 +280,6 @@ def _continuity_now(case_input: object) -> dict[str, str]:
     return {"text": _frozen_now(continuity, case_input, continuity._utc_now_iso)}
 
 
-def _next_timestamp(case_input: object) -> dict[str, str]:
-    try:
-        return {"text": workflow_engine._next_timestamp(case_input["previous"], offset_ms=case_input["offset_ms"])}
-    except ValueError as exc:
-        raise Rejected("parse") from exc
-
-
 def _run_store_id(case_input: object) -> dict[str, str]:
     try:
         return {"text": _validate_id(case_input, "run_id")}
@@ -446,7 +438,6 @@ SCHEMES: dict[str, Callable[[object], dict[str, object]]] = {
     "trial-plan": _trial_plan,
     "utc-now": _utc_now,
     "continuity-now": _continuity_now,
-    "workflow-next-timestamp": _next_timestamp,
     "run-store-id": _run_store_id,
     "workspace-names": _workspace_names,
     "yaml-safe-load": _yaml_loader(yaml.safe_load),

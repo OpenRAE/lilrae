@@ -19,6 +19,7 @@ unobserved concern removed and keeps the evidence (ADR-046).
 from __future__ import annotations
 
 from copy import deepcopy
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -503,8 +504,13 @@ def _readback(
     monkeypatch.setattr(
         provisioner_start, "_boundary_admission_failed", lambda _: False
     )
-    monkeypatch.setattr(provisioner_start.time, "monotonic", lambda: next(ticks))
-    monkeypatch.setattr(provisioner_start.time, "sleep", sleeps.append)
+    # Replace only this module's clock: patching the shared time module would
+    # let any other thread in the worker consume the finite ticks.
+    monkeypatch.setattr(
+        provisioner_start,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(ticks), sleep=sleeps.append),
+    )
     result = _Start()._successful_apply(
         plan, RuntimeSnapshot(), [], MagicMock(), MagicMock(), ()
     )

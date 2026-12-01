@@ -5,15 +5,14 @@ process. Does not use python-dotenv; the format is simple enough to parse
 directly.
 """
 
-import os
 import re
 import secrets
 import string
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.utils.logging import get_logger
 from aptl.utils.placeholders import contains_placeholder
 
@@ -160,22 +159,7 @@ def _render_hydrated_dotenv(
 
 def _write_dotenv(path: Path, content: str) -> None:
     """Atomically write a generated dotenv file with owner-only mode."""
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-        dir=path.parent,
-        text=True,
-    )
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as tmp:
-            tmp.write(content)
-        os.replace(tmp_path, path)
-        if os.name == "posix":
-            path.chmod(0o600)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+    write_file_atomic(path, content.encode("utf-8"))
 
 
 def update_dotenv_values(path: Path, updates: dict[str, str]) -> tuple[str, ...]:

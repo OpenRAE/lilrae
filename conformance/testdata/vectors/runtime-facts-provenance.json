@@ -86,7 +86,7 @@
               "raes": "10.1.0"
             },
             "range_snapshot_identity": "sha256:e7015dccc20567f1f30e6ce411ae56e790021e720c3e0f9d8b5457e3e0dbc636",
-            "range_snapshot_observation": "sha256:98212d71de76b466abbdc1bd7d5589f1b22df48102b30a571267c38b664d1aaa",
+            "range_snapshot_observation": "sha256:b01ad07a6a46d8ebdb0682f8c311e6787ccacffb3e843127b95880b6f2908f58",
             "container_count": 1,
             "images_without_digest": [],
             "host_facts": {

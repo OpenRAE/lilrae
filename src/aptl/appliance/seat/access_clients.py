@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aptl.core._soc_ca_io import _atomic_write
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.workbench.preparation import EnrolledKey
 from aptl.workbench.profiles import WorkbenchConfigurationError
 
@@ -60,7 +60,7 @@ def configure_host_clients(
     existing = _read(root, known.relative_to(root).as_posix())
     if existing is not None and existing.encode() != content:
         raise WorkbenchConfigurationError("existing transport pin conflicts")
-    _atomic_write(known, content, mode=0o600)
+    write_file_atomic(known, content, mode=0o600, verify_mode=True, make_parents=True)
     entries = client_entries(
         bundle.access,
         bundle.grant,
