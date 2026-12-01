@@ -16,6 +16,7 @@ The archive SHA-256 is:
 `tools/install-doc-tools.sh` verifies that digest before extraction or execution.
 The archive installs under `.tools/doc-tools/0.1.0/`.
 The package separately verifies the ste-cli archive before installing its binary.
+`tools/install-doc-tools.sh` tries the package download up to 4 times.
 A failed download or checksum stops the check.
 The package and binary caches remain trusted after installation.
 
