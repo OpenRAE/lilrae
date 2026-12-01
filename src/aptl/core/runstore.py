@@ -12,27 +12,18 @@ Directories are created ``0700`` and files ``0600`` whatever the umask
 
 import json
 import os
-import threading
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator, Protocol
 
-try:
-    import fcntl
-except ModuleNotFoundError:
-    # Windows has no POSIX flock; the per-run lock becomes in-process only.
-    fcntl = None
-
 from aptl.core.evidence.deadline import DEFAULT_PROGRESS_TIMEOUT_SECONDS
+from aptl.core.run_lock import hold_run_lock
 from aptl.core.runstore_internals import (
-    _LOCK_REGISTRY,
-    _LOCK_REGISTRY_GUARD,
     RunManifest,
     RunStoreConflictError,
     SealedRunError,
     _canonicalize_payload,
     _copy_private,
-    _HeldLock,
     _make_private_run_dirs,
     _private_opener,
     _private_store_entry,
@@ -246,33 +237,10 @@ class LocalRunStore:
         ``locks`` symlink cannot redirect it.
         """
         safe_run_id = _validate_id(run_id, "run_id")
-        key = (str(self._base_dir), safe_run_id, threading.get_ident())
-        with _LOCK_REGISTRY_GUARD:
-            held = _LOCK_REGISTRY.get(key)
-            if held is not None:
-                held.depth += 1
-                reused = True
-            else:
-                reused = False
-        if not reused:
-            # Without POSIX flock (Windows) the lock is in-process only; the
-            # registry still provides per-thread reentrancy + mutual exclusion.
-            lock_fd = self._open_run_lock_fd(safe_run_id) if fcntl is not None else -1
-            if fcntl is not None:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
-            with _LOCK_REGISTRY_GUARD:
-                _LOCK_REGISTRY[key] = _HeldLock(fd=lock_fd, depth=1)
-        try:
+        with hold_run_lock(
+            self._base_dir, safe_run_id, lambda: self._open_run_lock_fd(safe_run_id)
+        ):
             yield
-        finally:
-            with _LOCK_REGISTRY_GUARD:
-                entry = _LOCK_REGISTRY[key]
-                entry.depth -= 1
-                if entry.depth == 0:
-                    if fcntl is not None:
-                        fcntl.flock(entry.fd, fcntl.LOCK_UN)
-                        os.close(entry.fd)
-                    del _LOCK_REGISTRY[key]
 
     def _open_run_lock_fd(self, safe_run_id: str) -> int:
         _private_store_entry(self._base_dir, _LOCKS_DIR)
