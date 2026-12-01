@@ -405,7 +405,7 @@ func TestComposeProjectNameVectors(t *testing.T) {
 	}
 	for _, c := range corpus.Cases {
 		err := CheckComposeProjectName(c.Input)
-		if accepted := err == nil; accepted != (c.Expect.Text != nil) {
+		if (err == nil) != (c.Expect.Text != nil) {
 			t.Errorf("%s: CheckComposeProjectName error = %v, want accepted %t", c.ID, err, c.Expect.Text != nil)
 		}
 	}
