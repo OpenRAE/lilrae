@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from pathlib import Path
@@ -27,7 +28,6 @@ from aptl.core.deployment.errors import BackendTimeoutError
 from aptl.core.deployment.observation import DeploymentObservationContext
 from aptl.core.deployment.realization import DeploymentNetworkRealization
 from aptl.core.lab_types import LabResult
-from aptl.runtime_authority import DeploymentSpawnImageRequirement
 
 
 _ID_A = "a" * 64
@@ -121,8 +121,6 @@ def test_receipt_inventory_ignores_only_in_progress_atomic_publication(
 ) -> None:
     """A concurrent reader never mistakes the publisher's temp inode for a receipt."""
 
-    from aptl.utils import pathsafe
-
     ownership = WorkspaceOwnership.ensure(tmp_path, "aptl")
     receipt = ResourceReceipt(
         kind="container",
@@ -136,14 +134,14 @@ def test_receipt_inventory_ignores_only_in_progress_atomic_publication(
         attempt_id="run-a",
     )
     staged, release = Event(), Event()
-    original_write_all = pathsafe.write_all
+    original_link = os.link
 
-    def pause_while_temp_inode_is_visible(fd, data):
+    def pause_while_temp_inode_is_visible(*args, **kwargs):
         staged.set()
         assert release.wait(timeout=5)
-        original_write_all(fd, data)
+        original_link(*args, **kwargs)
 
-    monkeypatch.setattr(pathsafe, "write_all", pause_while_temp_inode_is_visible)
+    monkeypatch.setattr(os, "link", pause_while_temp_inode_is_visible)
     with ThreadPoolExecutor(max_workers=1) as pool:
         publication = pool.submit(ownership.record, receipt)
         try:
@@ -162,6 +160,10 @@ def test_receipt_inventory_ignores_only_in_progress_atomic_publication(
         publication.result(timeout=5)
 
     assert ownership.receipts("container") == (receipt,)
+    legacy_staging = receipt_dir / ("." + "b" * 64 + ".json.123.4.tmp")
+    legacy_staging.write_text("interrupted", encoding="utf-8")
+    assert ownership.receipts("container") == (receipt,)
+    legacy_staging.unlink()
     unexpected = receipt_dir / ".unexpected.tmp"
     unexpected.write_text("foreign", encoding="utf-8")
     with pytest.raises(OwnershipConflictError, match="inventory is malformed"):
@@ -176,12 +178,15 @@ def test_receipt_publish_temp_name_remains_ascii_only() -> None:
     """Unicode numerals must not be mistaken for publisher-owned temp files."""
 
     from aptl.core.deployment._compose_resource_ownership import (
+        _LEGACY_RECEIPT_PUBLISH_TEMP,
         _RECEIPT_PUBLISH_TEMP,
     )
 
     prefix = "." + "a" * 64 + ".json."
-    assert _RECEIPT_PUBLISH_TEMP.fullmatch(prefix + "123.4.tmp")
-    assert not _RECEIPT_PUBLISH_TEMP.fullmatch(prefix + "١٢٣.4.tmp")
+    assert _RECEIPT_PUBLISH_TEMP.fullmatch(prefix + "0123456789abcdef.tmp")
+    assert not _RECEIPT_PUBLISH_TEMP.fullmatch(prefix + "١٢٣٤٥٦٧٨٩abcdef0.tmp")
+    assert _LEGACY_RECEIPT_PUBLISH_TEMP.fullmatch(prefix + "123.4.tmp")
+    assert not _LEGACY_RECEIPT_PUBLISH_TEMP.fullmatch(prefix + "١٢٣.4.tmp")
 
 
 def test_shared_volume_creation_waits_for_ownership_receipt(tmp_path: Path) -> None:

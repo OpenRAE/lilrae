@@ -26,7 +26,11 @@ def _erase(item: object, granted: tuple[str, ...], depth: int, limit: int) -> ob
     if depth >= limit:
         return REDACTED
     result = item
-    if isinstance(item, str):
+    if isinstance(item, (bytes, bytearray)):
+        # The redactor decodes bytes this way, so a grant in them is erased
+        # from the same text that reaches the output.
+        result = _erase_text(bytes(item).decode("utf-8", "replace"), granted, depth, limit)
+    elif isinstance(item, str):
         result = _erase_text(item, granted, depth, limit)
     elif isinstance(item, dict):
         result = {

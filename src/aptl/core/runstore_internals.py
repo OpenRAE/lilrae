@@ -15,8 +15,6 @@ import os
 import re
 import shutil
 import stat
-import threading
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, TypedDict
 
@@ -57,23 +55,6 @@ class RunManifest(TypedDict):
     flags_captured: int
 
 
-@dataclass
-class _HeldLock:
-    """A held per-run finalization lock: its file descriptor and reentrancy depth."""
-
-    fd: int
-    depth: int
-
-
-#: Process-wide registry of held per-run locks, keyed by
-#: ``(base_dir, run_id, thread_id)``. Reentrancy is per THREAD: the same thread
-#: nesting acquisitions (a coordinator holding the lock while its create-once
-#: manifest write re-acquires it) reuses one ``flock``; a different thread or
-#: process opens its own descriptor and blocks on ``flock`` until released. This
-#: makes every run-directory mutation mutually exclusive with finalization
-#: without the coordinator deadlocking on itself.
-_LOCK_REGISTRY: dict[tuple[str, str, int], _HeldLock] = {}
-_LOCK_REGISTRY_GUARD = threading.Lock()
 
 
 

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import secrets
 import tarfile
 from dataclasses import dataclass
 from io import BytesIO
@@ -23,11 +22,11 @@ from pathlib import Path
 from aptl.core.evidence_bundle import _io, codes
 from aptl.core.evidence_bundle.errors import BundleError
 from aptl.core.evidence_bundle.limits import DEFAULT_LIMITS, BundleLimits
+from aptl.utils.atomic_write import StagedFile, open_staged_file
 from aptl.utils.deterministic_archive import deterministic_tarinfo, hash_file_nofollow
 
 _MEMBER_MODE = 0o644
 _FINAL_MODE = 0o400
-_CANDIDATE_MODE = 0o600
 
 
 @dataclass(frozen=True)
@@ -188,25 +187,15 @@ def _add_member(archive: tarfile.TarFile, run_dir: Path, member: BundleMember) -
             )
 
 
-def _write_tar(run_dir: Path, members: list[BundleMember], candidate: Path) -> None:
+def _write_tar(run_dir: Path, members: list[BundleMember], candidate: StagedFile) -> None:
     """Assemble the sorted members into the candidate USTAR file."""
-    # Create the candidate through an exclusive, no-follow, mode-0600 descriptor
-    # so its bytes are never exposed to other accounts under a permissive umask
-    # and cannot be redirected through a pre-planted symlink.
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
-        fd = os.open(candidate, flags, _CANDIDATE_MODE)
-    except OSError as exc:
-        raise BundleError(
-            codes.REJECTED_SOURCE, "bundle candidate could not be created"
-        ) from exc
-    try:
-        with (
-            os.fdopen(fd, "wb") as raw,
-            tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as archive,
-        ):
+        with tarfile.open(
+            fileobj=candidate.handle, mode="w", format=tarfile.USTAR_FORMAT
+        ) as archive:
             for member in members:
                 _add_member(archive, run_dir, member)
+        candidate.handle.flush()
     except (OSError, tarfile.TarError) as exc:
         raise BundleError(
             codes.REJECTED_SOURCE, "bundle archive could not be assembled"
@@ -230,25 +219,26 @@ def write_bundle_archive(
     _validate_members(members, limits)
     ordered = sorted(members, key=lambda m: m.bundle_path)
     out = _resolve_output(run_dir, output_path)
-    candidate = out.with_name(f".{out.name}.candidate-{secrets.token_hex(8)}")
+    # The owner-only candidate cannot be redirected through a planted symlink,
+    # and its bytes are never exposed to other accounts under a permissive umask.
     try:
+        candidate = open_staged_file(out.parent, hint=out.name, mode=_FINAL_MODE)
+    except OSError as exc:
+        raise BundleError(
+            codes.REJECTED_SOURCE, "bundle candidate could not be created"
+        ) from exc
+    with candidate:
         _write_tar(run_dir, ordered, candidate)
-        candidate.chmod(_FINAL_MODE)
         try:
-            os.link(candidate, out, follow_symlinks=False)
+            candidate.publish(out.name, create_once=True)
         except FileExistsError as exc:
             raise BundleError(
                 codes.REJECTED_SOURCE, "bundle output already exists"
             ) from exc
-        digest, size = hash_file_nofollow(out)
-        return ArchiveResult(
-            archive_path=str(out), digest=digest, size=size, member_count=len(ordered)
-        )
-    finally:
-        try:
-            candidate.unlink(missing_ok=True)
-        except OSError:
-            pass
+    digest, size = hash_file_nofollow(out)
+    return ArchiveResult(
+        archive_path=str(out), digest=digest, size=size, member_count=len(ordered)
+    )
 
 
 __all__ = ["BundleMember", "ArchiveResult", "write_bundle_archive"]

@@ -1,4 +1,4 @@
-FROM python:3.14-slim@sha256:c3e521df8b2b498a7a682e7e18676771cb80c6b75b8699af886b2d554ce40151
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 
 WORKDIR /app
 
@@ -53,5 +53,6 @@ EXPOSE 8400
 # single-worker by design (the launch-token, session, and terminal-ticket stores
 # are in-process); it exposes no --workers flag, so passing one crash-loops the
 # container. --api-only is deliberate: this container serves only the JSON API;
-# the sibling aptl-web-ui (Caddy) container serves the built GUI.
-CMD ["lilrae", "web", "serve", "--host", "0.0.0.0", "--port", "8400", "--api-only"]
+# the sibling aptl-web-ui (Caddy) container serves the built GUI. --verbose
+# keeps the API's INFO log lines; without it, lilrae logs only warnings and errors.
+CMD ["lilrae", "--verbose", "web", "serve", "--host", "0.0.0.0", "--port", "8400", "--api-only"]

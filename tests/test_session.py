@@ -544,3 +544,37 @@ class TestScenarioSessionProperties:
 
         mgr = ScenarioSession(aptl_state_dir)
         assert mgr.state_dir == aptl_state_dir
+
+
+# ---------------------------------------------------------------------------
+# ScenarioSession - concurrent readers
+# ---------------------------------------------------------------------------
+
+
+class TestScenarioSessionAtomicWrite:
+    """A reader during a write sees the previous state, never a truncated file."""
+
+    def test_reader_during_a_write_sees_the_previous_session(
+        self, aptl_state_dir, monkeypatch
+    ):
+        import os
+
+        from aptl.core.session import ScenarioSession
+
+        mgr = ScenarioSession(aptl_state_dir)
+        mgr.start(_make_scenario_def("atomic"))
+        seen = []
+        real_fsync = os.fsync
+
+        def read_during_write(fd):
+            seen.append(mgr.get_active())
+            real_fsync(fd)
+
+        monkeypatch.setattr(os, "fsync", read_during_write)
+        mgr.record_hint("objective-1", 2)
+        monkeypatch.undo()
+
+        assert seen
+        assert all(session is not None for session in seen)
+        assert all(session.hints_used == {} for session in seen)
+        assert mgr.get_active().hints_used == {"objective-1": 2}

@@ -18,3 +18,16 @@ def test_known_secret_values_are_removed_with_existing_redaction():
     assert secret not in json.loads(safe["nested"])["text"]
     assert safe["api_key"] == "[REDACTED]"
     assert safe["input_tokens"] == 12
+
+
+def test_granted_values_are_removed_from_bytes():
+    # Bytes skipped grant erasure, and the redactor then decoded them, so a
+    # grant that no pattern matches stayed visible (#1846).
+    from aptl.utils.redaction import redact_granted_secrets
+
+    secret = "opaque-grant-value"
+    safe = redact_granted_secrets(
+        {"raw": b"say opaque-grant-value now \xff", "buf": bytearray(b"opaque-grant-value")},
+        (secret,),
+    )
+    assert safe == {"raw": "say [REDACTED] now �", "buf": "[REDACTED]"}

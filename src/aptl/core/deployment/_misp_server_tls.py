@@ -25,11 +25,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from aptl.core.credentials import (
-    _FILE_MODE,
-    _atomic_write_secure,
     _canonical_generated_path,
-    _enforce_mode,
-    _ensure_secure_dir,
+    enforce_rendered_file_mode,
+    ensure_rendered_dir,
+    write_rendered_file,
 )
 from aptl.core.deployment._compose_stateful_constants import (
     MISP_SERVER_TLS_ROOT_RELPATH,
@@ -83,7 +82,7 @@ def stage_misp_server_tls(scenario_root: Path) -> str | None:
 
     try:
         root = _canonical_generated_path(scenario_root, MISP_SERVER_TLS_ROOT_RELPATH)
-        _ensure_secure_dir(root)
+        ensure_rendered_dir(root)
         for relative, source_relative in _EXPECTED_OUTPUTS.values():
             source = _canonical_generated_path(
                 scenario_root, SOC_CERTS_ROOT_RELPATH / source_relative
@@ -101,9 +100,9 @@ def stage_misp_server_tls(scenario_root: Path) -> str | None:
             # owner-only key would be unreadable across the bind mount. An
             # unchanged copy from an earlier start may still be owner-only.
             if _current(target) == content:
-                _enforce_mode(target, _FILE_MODE, "file")
+                enforce_rendered_file_mode(target)
             else:
-                _atomic_write_secure(target, content)
+                write_rendered_file(target, content)
     except (OSError, ValueError):
         return "MISP server TLS staging failed."
     return None

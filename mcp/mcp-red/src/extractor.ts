@@ -13,6 +13,8 @@
  * throwing on malformed input.
  */
 
+import { isFlagCredentialTool } from 'aptl-mcp-common';
+
 import { extractionSurface } from './classifier.js';
 import type { ActivityClassification } from './classifier.js';
 
@@ -369,54 +371,14 @@ function isOutputFlagForTool(tool: string | undefined): boolean {
 }
 
 /**
- * Tools where `-p <value>` is a password, NOT a port. Includes the
- * obvious credential brute-force tools and the host-discovery wrappers
- * (`crackmapexec`, `cme`, `nxc`) whose `-p` is a password — these
- * classify under `host_discovery` for activity but still take a
- * password short-flag.
+ * Whether `-p <value>` is a password, not a port, for `tool`. The redactor's
+ * `-p` rule in `redaction_rules.json` gives the tool scope, so the extractor
+ * consumes the token (the value never lands in `dst_endpoint.hostname`)
+ * exactly where the redactor masks it. The host-discovery wrappers
+ * (`crackmapexec`, `cme`, `nxc`) are in that scope too.
  */
-// Source of truth for tools whose short `-p` is a password (extractor +
-// redactor share this). Mirrors `CREDENTIAL_SHORT_P_TOOLS` in
-// `aptl-mcp-common/src/redaction.ts`; both sets must stay aligned —
-// extractor uses it to consume the token (so the value never lands in
-// `dst_endpoint.hostname`), redactor uses it for cmd_line masking.
-const TOOLS_USING_DASH_P_AS_PASSWORD: ReadonlySet<string> = new Set([
-  // credential_brute_force
-  'hydra',
-  'medusa',
-  'patator',
-  'crowbar',
-  'sshpass',
-  'kerbrute',
-  // host_discovery tools that also take passwords
-  'crackmapexec',
-  'cme',
-  'nxc',
-  'bloodhound-python',
-  'bloodhound.py',
-  // remote_execution
-  'evil-winrm',
-  'impacket-psexec',
-  'impacket-smbexec',
-  'impacket-wmiexec',
-  'impacket-secretsdump',
-  'psexec.py',
-  'smbexec.py',
-  'wmiexec.py',
-  'secretsdump.py',
-  'getuserspns.py',
-  'getnpusers.py',
-  'ntlmrelayx.py',
-  // database CLIs
-  'mysql',
-  'mysqladmin',
-  'mariadb',
-  'redis-cli',
-]);
-
 function isPasswordFlagForTool(tool: string | undefined): boolean {
-  if (!tool) return false;
-  return TOOLS_USING_DASH_P_AS_PASSWORD.has(tool);
+  return tool !== undefined && isFlagCredentialTool('-p', tool);
 }
 
 /**

@@ -155,8 +155,17 @@ class ContainerOpsBackend(Protocol):
 
         Returns:
             The first element of the ``docker inspect`` JSON array, or
-            an empty dict on any failure (missing container, parse
-            error, etc.).
+            an empty dict when the backend cannot read or parse the
+            inspect output.
+
+        Raises:
+            OwnershipConflictError: A backend that records container
+                ownership, such as the Compose backend, cannot resolve
+                ``name`` to exactly one owned container. This includes a
+                name with no ownership record, a recorded container that
+                no longer exists, a changed identity, label, or binding,
+                and a daemon that is unavailable or changed. To test if a
+                container exists, use ``container_exists``.
         """
         ...
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import builtins
 import json
 import logging
+import os
 import socket
 import threading
 from pathlib import Path
@@ -647,7 +648,7 @@ class TestWriteIfChanged:
 
         target = tmp_path / "misp-iocs.rules"
         target.write_text("old\n")
-        spy = mocker.spy(Path, "replace")
+        spy = mocker.spy(os, "replace")
         write_if_changed(target, "new\n")
         assert spy.call_count == 1
 

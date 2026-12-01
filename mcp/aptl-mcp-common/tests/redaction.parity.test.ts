@@ -8,11 +8,13 @@
  * exactly. If the two ~950-LOC hand-maintained implementations' secret
  * patterns drift apart, one side's parity test fails — closing the silent
  * divergence hazard (ARCH-386-01 redact-05 / dup-01) that ADR-035 forbids
- * (no second redaction taxonomy).
+ * (no second redaction taxonomy). A failure names the case only: the corpus
+ * holds fixture secrets, so the test prints no input, output, or diff.
  */
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -45,7 +47,8 @@ describe('redaction cross-language parity corpus (issue #386)', () => {
 
   for (const testCase of corpus) {
     it(testCase.name, () => {
-      expect(redact(testCase.input)).toEqual(testCase.expected);
+      const same = isDeepStrictEqual(redact(testCase.input), testCase.expected);
+      expect(same, `${testCase.name}: the redacted value differs from the corpus`).toBe(true);
     });
   }
 });

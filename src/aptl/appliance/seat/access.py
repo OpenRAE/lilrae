@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import secrets
 import socket
 import stat
 import time
@@ -19,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from aptl.appliance.seat._device import write_character_device
 from aptl.appliance.seat.access_state import remove_matching_invalidated_generation
-from aptl.core._soc_ca_io import _atomic_write
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.core.appliance_boundary import ApplianceBoundaryBinding
 from aptl.core.appliance_boundary_inventory import (
     BoundaryEndpoint,
@@ -247,24 +246,12 @@ def publish_guest_access_request(path: Path, request: GuestAccessRequest) -> Non
     """Create one immutable public enrollment after boundary admission passes."""
 
     payload = rfc8785.dumps(request.model_dump(mode="json"))
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
     try:
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
-            0o400,
-        )
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.link(temporary, path, follow_symlinks=False)
+        write_file_atomic(path, payload, mode=0o400, create_once=True)
     except OSError as exc:
         raise WorkbenchConfigurationError(
             "guest access request could not be published"
         ) from exc
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def read_guest_access_request(path: Path) -> GuestAccessRequest:
@@ -398,10 +385,20 @@ def persist_host_access_bundle(seat_root: Path, bundle: GuestAccessBundle) -> Pa
         "ssh_host_ed25519_key.pub": bundle.host_public_key.rstrip() + "\n",
         "runtime-evidence.json": bundle.runtime_evidence.model_dump_json() + "\n",
     }.items():
-        _atomic_write(root / name, payload.encode(), mode=0o600)
+        write_file_atomic(
+            root / name,
+            payload.encode(),
+            mode=0o600,
+            verify_mode=True,
+            make_parents=True,
+        )
     if bundle.web_launch_token is not None:
-        _atomic_write(
-            root / "web-launch-token", (bundle.web_launch_token + "\n").encode(), mode=0o600
+        write_file_atomic(
+            root / "web-launch-token",
+            (bundle.web_launch_token + "\n").encode(),
+            mode=0o600,
+            verify_mode=True,
+            make_parents=True,
         )
     return root
 
@@ -420,13 +417,21 @@ def invalidate_host_access(seat_root: Path, *, reason: str) -> None:
             try:
                 record = SeatAccessRecord.model_validate_json(access_path.read_bytes())
                 invalid = record.model_copy(update={"lifecycle_state": "needs-reset"})
-                _atomic_write(
+                write_file_atomic(
                     access_path,
                     (invalid.model_dump_json() + "\n").encode(),
                     mode=0o600,
+                    verify_mode=True,
+                    make_parents=True,
                 )
             except (OSError, ValueError):
                 access_path.unlink(missing_ok=True)
         (generation / "grant.json").unlink(missing_ok=True)
         (generation / "web-launch-token").unlink(missing_ok=True)
-        _atomic_write(generation / "invalidated", (reason + "\n").encode(), mode=0o600)
+        write_file_atomic(
+            generation / "invalidated",
+            (reason + "\n").encode(),
+            mode=0o600,
+            verify_mode=True,
+            make_parents=True,
+        )

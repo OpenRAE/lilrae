@@ -75,7 +75,6 @@ decision.
 | --- | --- | --- | --- | --- |
 | UTC now with Z | `core/correlation/clock.py:utc_now` | `datetime.isoformat` in UTC with `+00:00` replaced by `Z`. A zero fraction is omitted; any other fraction has six digits. | The clock contexts and the other callers of the canonical UTC formatter. | `conformance/testdata/vectors/utc-now.json` |
 | Continuity now | `core/continuity.py:_utc_now_iso` | `datetime.isoformat` in UTC with `+00:00`. | The timestamps of the continuity findings. | `conformance/testdata/vectors/continuity-now.json` |
-| Workflow next timestamp | `core/runtime/workflow_engine.py:_next_timestamp` | Parses the previous timestamp (a `Z` or an offset, or a naive value that stays naive), adds the offset in milliseconds, and writes `Z` for UTC. | The ordered timestamps of the workflow history. | `conformance/testdata/vectors/workflow-next-timestamp.json` |
 
 ## Names
 

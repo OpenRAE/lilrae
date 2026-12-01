@@ -356,6 +356,18 @@ describe('extractMetadata — file/list flags must not become hosts (cycle-9 rev
 });
 
 describe('extractMetadata — credential-using host_discovery tools (cycle-8 review)', () => {
+  it('uses the redactor -p rule scope: a numeric wfuzz -p value is not a port', () => {
+    // The shared rule file lists wfuzz in the -p credential scope, so the
+    // extractor consumes the value where the redactor masks it.
+    const m = extract('wfuzz -p 3128 -w words.txt http://target.example/FUZZ');
+    expect(m.dst_endpoint?.ports).toBeUndefined();
+  });
+
+  it('matches the -p credential scope without regard to case, as the redactor does', () => {
+    const m = extract('Hydra -l admin -p 1234 10.0.0.1 ssh');
+    expect(m.dst_endpoint?.ports).toBeUndefined();
+  });
+
   it('does not promote nxc -p value into dst_endpoint.hostname', () => {
     // `nxc smb -u alice -p corp.example dc.example` — nxc/cme/crackmapexec
     // classify as host_discovery but their `-p` is a password.

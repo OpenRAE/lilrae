@@ -12,7 +12,6 @@ import {
   redactShortPasswordFlag,
   redactBasicAuthUser,
   experimentNoRedactActive,
-  commandScanWindows,
 } from '../src/redaction.js';
 
 describe('redact - sensitive scalars', () => {
@@ -95,6 +94,25 @@ describe('redact - sensitive scalars', () => {
   });
 });
 
+describe('redact - per-call usage record', () => {
+  const usage = { input: 1200, output: 85, reasoning: 40, total: 1325, cache: { read: 900, write: 0 } };
+
+  it('keeps an OpenCode per-call token usage record, as the Python redactor does', () => {
+    expect(redact({ tokens: usage })).toEqual({ tokens: usage });
+  });
+
+  it.each([
+    ['a credential string', 'ghp_private-credential'],
+    ['an extra credential member', { ...usage, api_key: 'private-credential' }],
+    ['a non-count cache member', { ...usage, cache: { read: 'private-credential' } }],
+    ['a null cache', { ...usage, cache: null }],
+    ['a negative count', { input: -1 }],
+    ['a boolean count', { input: true }],
+  ])('redacts any other tokens value: %s', (_name, value) => {
+    expect(redact({ tokens: value })).toEqual({ tokens: REDACTED });
+  });
+});
+
 describe('redact - safe-key allowlist', () => {
   it.each([
     'key_path',
@@ -105,6 +123,7 @@ describe('redact - safe-key allowlist', () => {
     'ssh_keyfile',
     'public_key',
     'publickey',
+    'passed',
   ])('does not redact path-like key name: %s', (key) => {
     const out = redact({ [key]: '~/.ssh/aptl_lab_key' });
     expect(out).toEqual({ [key]: '~/.ssh/aptl_lab_key' });
@@ -559,7 +578,7 @@ describe('redactNtlmHashFlag — credential-tool -H redaction (pre-emptive cycle
     );
     expect(String(redact('smbclient -Ualice%hunter2 //host/share'))).not.toContain('hunter2');
     expect(String(redact('ldapsearch -x -D cn=admin,dc=lab -whunter2'))).not.toContain('hunter2');
-    // Attached short -p is already covered by SHORT_P_ATTACHED_PATTERN
+    // The attached pass of the -p rule covers this case
     // — re-asserting here so any future refactor keeps this guarantee.
     expect(String(redact('hydra -l u -phunter2 host ssh'))).not.toContain('hunter2');
   });
@@ -911,17 +930,32 @@ describe('redactor defense-in-depth bounds (issue #386, ARCH-386-01)', () => {
     expect(out.endsWith(`hydra -l admin -p ${REDACTED} ssh://host`)).toBe(true);
   });
 
-  it('command scan windows count code points and cover the text', () => {
-    const max = 64 * 1024;
-    const text = 'y'.repeat(max - 10) + '\n' + 'z'.repeat(max + 5) + ' tail';
-    const windows = commandScanWindows(text);
-    expect(windows[0]).toBe('y'.repeat(max - 10) + '\n');
-    expect(windows[1]).toBe('z'.repeat(max));
-    expect(windows.join('')).toBe(text);
-    // A supplementary-plane character is one code point but two UTF-16 units.
-    const astral = '\u{1F600}'.repeat(max) + 'x';
-    expect(commandScanWindows(astral)).toEqual(['\u{1F600}'.repeat(max), 'x']);
-    expect(commandScanWindows('')).toEqual([]);
+  // Four times the former 64 KiB scan window: a quadratic pass costs minutes
+  // here, and the linear passes take a fraction of the budget (#1846).
+  const HOSTILE_SIZE = 256 * 1024;
+  const hostile: Record<string, string> = {
+    'dash run': '-'.repeat(HOSTILE_SIZE),
+    'flag tokens': '--a '.repeat(HOSTILE_SIZE / 4),
+    targets: 'psexec.py ' + 'u:x!'.repeat(HOSTILE_SIZE / 4),
+    'open quote': 'hydra -p "' + 'a '.repeat(HOSTILE_SIZE / 2),
+    ampersands: 'hydra ' + '&a'.repeat(HOSTILE_SIZE / 2),
+    'quoted tool': 'echo "nxc" ' + '-H h '.repeat(HOSTILE_SIZE / 5),
+    slashes: 'hydra ' + 'a/'.repeat(HOSTILE_SIZE / 2),
+  };
+  for (const [name, payload] of Object.entries(hostile)) {
+    it(`a whole-string scan of hostile input is linear: ${name}`, () => {
+      expect(elapsedMs(() => redact(payload))).toBeLessThan(BUDGET_MS);
+    });
+  }
+
+  it('targets that share a rejected host scan it once', () => {
+    // Each candidate scanned the host after a shared `@` again (#1846).
+    const payload = 'psexec.py ' + '!a:'.repeat(20000) + '@' + 'h'.repeat(60000) + '~';
+    let out = '';
+    expect(elapsedMs(() => {
+      out = redact(payload) as string;
+    })).toBeLessThan(BUDGET_MS);
+    expect(out).toBe(payload);
   });
 
   it('deeply nested object fails closed without a stack overflow', () => {

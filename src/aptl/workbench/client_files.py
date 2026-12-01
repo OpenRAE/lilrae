@@ -9,7 +9,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from aptl.core._soc_ca_io import _atomic_write
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.utils.pathsafe import (
     REASON_NOT_FOUND,
     PathContainmentError,
@@ -137,7 +137,13 @@ def _publish(
         journal = json.loads(pending)
         if _digest(original) == journal["candidate_sha256"]:
             previous = journal["state"]
-            _atomic_write(root / state_rel, json.dumps(previous).encode(), mode=0o600)
+            write_file_atomic(
+                root / state_rel,
+                json.dumps(previous).encode(),
+                mode=0o600,
+                verify_mode=True,
+                make_parents=True,
+            )
         elif _digest(original) != journal["original_sha256"]:
             raise WorkbenchConfigurationError("interrupted client publication conflict")
         (root / pending_rel).unlink()
@@ -154,10 +160,28 @@ def _publish(
         "candidate_sha256": _digest(candidate),
         "state": state,
     }
-    _atomic_write(root / pending_rel, json.dumps(journal).encode(), mode=0o600)
+    write_file_atomic(
+        root / pending_rel,
+        json.dumps(journal).encode(),
+        mode=0o600,
+        verify_mode=True,
+        make_parents=True,
+    )
     if _read(root, target_rel) != original:
         raise WorkbenchConfigurationError("concurrent client configuration edit")
-    _atomic_write(root / target_rel, candidate.encode(), mode=0o600)
-    _atomic_write(root / state_rel, json.dumps(state).encode(), mode=0o600)
+    write_file_atomic(
+        root / target_rel,
+        candidate.encode(),
+        mode=0o600,
+        verify_mode=True,
+        make_parents=True,
+    )
+    write_file_atomic(
+        root / state_rel,
+        json.dumps(state).encode(),
+        mode=0o600,
+        verify_mode=True,
+        make_parents=True,
+    )
     (root / pending_rel).unlink()
     return root / target_rel
