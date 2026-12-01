@@ -136,7 +136,7 @@ def _handoff_error(error: str) -> str:
     # Within 512 characters the message passes the portable contract, so RAES
     # does not reject it as "Backend returned invalid diagnostic fields."
     assert portable_diagnostic_payload(provisioner)["message"] == error
-    # _with_backend_failure_diagnostics puts the provisioner's report before
+    # with_backend_failure_diagnostics puts the provisioner's report before
     # RAES's own diagnostics (a stand-in here) for the never-realized snapshot.
     sem_218 = diagnostic(
         "runtime.backend-contract-invalid", "provision.node.vm", "stand-in"

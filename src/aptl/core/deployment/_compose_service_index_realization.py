@@ -50,7 +50,7 @@ def _materialization_error(
     Within the 512-character RAES diagnostic message limit, the provisioner's
     diagnostic stays contract-valid, so RAES does not reject it as "Backend
     returned invalid diagnostic fields.". RAES drops it from the
-    failed apply result, and ``_with_backend_failure_diagnostics`` re-attaches
+    failed apply result, and ``with_backend_failure_diagnostics`` re-attaches
     it first for the handoff.
     """
 

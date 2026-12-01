@@ -3934,7 +3934,7 @@ def test_archive_workflow_runs_writes_runtime_records_under_run_dir(tmp_path):
 
     from raes_contracts.workflow import WorkflowExecutionState, WorkflowStatus
 
-    from aptl.backends._raes_apply_helpers import _archive_workflow_runs
+    from aptl.backends._raes_apply_helpers import archive_workflow_runs
     from aptl.core.runstore import LocalRunStore
 
     store = LocalRunStore(tmp_path / "runs")
@@ -3954,7 +3954,7 @@ def test_archive_workflow_runs_writes_runtime_records_under_run_dir(tmp_path):
         orchestration_history={address: history},
     )
 
-    _archive_workflow_runs(snapshot, store, run_id)
+    archive_workflow_runs(snapshot, store, run_id)
 
     run_dir = store.get_run_path(run_id) / "orchestration" / address
     assert json.loads((run_dir / "result.json").read_text()) == result
@@ -3969,10 +3969,10 @@ def test_archive_workflow_runs_needs_a_run_store_and_run_id():
     store = MagicMock()
     snapshot = RuntimeSnapshot(orchestration_results={"orchestration.workflow.x": {}})
 
-    from aptl.backends._raes_apply_helpers import _archive_workflow_runs
+    from aptl.backends._raes_apply_helpers import archive_workflow_runs
 
-    _archive_workflow_runs(snapshot, store, None)
-    _archive_workflow_runs(snapshot, None, "run-1")
+    archive_workflow_runs(snapshot, store, None)
+    archive_workflow_runs(snapshot, None, "run-1")
 
     store.write_json.assert_not_called()
 

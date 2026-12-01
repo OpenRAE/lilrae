@@ -24,9 +24,9 @@ from aptl.backends.raes_observability_scope import (
 from aptl.core.experiment.errors import AdmissionRejection
 
 from aptl.backends._raes_apply_helpers import (
-    _archive_workflow_runs,
-    _blocked_plan_outcome,
-    _with_backend_failure_diagnostics,
+    archive_workflow_runs,
+    blocked_plan_outcome,
+    with_backend_failure_diagnostics,
 )
 from aptl.backends._raes_scenario_resolution import (
     _resolve_scenario_path,
@@ -388,7 +388,7 @@ def _run_execution_plan(
     backend adapters record portable contract state and RAES runs its own SEM-218
     realization gate over the result.
     """
-    blocked = _blocked_plan_outcome(execution_plan, scenario_path)
+    blocked = blocked_plan_outcome(execution_plan, scenario_path)
     if blocked is not None:
         return blocked
     (
@@ -492,7 +492,7 @@ def _apply_execution_plan(
     apply_result = manager.apply(execution_plan)
     snapshot = apply_result.snapshot
     if not apply_result.success:
-        diagnostics = _with_backend_failure_diagnostics(
+        diagnostics = with_backend_failure_diagnostics(
             target, list(apply_result.diagnostics)
         )
         return (
@@ -503,7 +503,7 @@ def _apply_execution_plan(
             snapshot,
             manager,
         )
-    _archive_workflow_runs(snapshot, run_store, run_id)
+    archive_workflow_runs(snapshot, run_store, run_id)
     failure = None
     if source is not None:
         failure, snapshot = refresh_materialized_inventory(manager, execution_plan)
