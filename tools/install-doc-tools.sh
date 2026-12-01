@@ -15,6 +15,7 @@ if [[ ! -f "$DEST/.archive-sha256" ]] || [[ "$(cat "$DEST/.archive-sha256")" != 
   WORK="$(mktemp -d "$CACHE/.install.XXXXXX")"
   trap 'rm -rf "$WORK"' EXIT
   curl --proto '=https' --fail --silent --show-error --location \
+    --retry 3 --retry-all-errors \
     "https://github.com/OpenRAE/doc-tools/releases/download/v$VERSION/doc-tools-$VERSION.tar.gz" \
     -o "$WORK/archive.tar.gz"
   if command -v sha256sum >/dev/null 2>&1; then
