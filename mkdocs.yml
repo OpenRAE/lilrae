@@ -252,6 +252,7 @@ nav:
       - "Issue #1750 SOC Certificate Verification and Issuance Design": architecture/issue-1750-go-soc-certificates-design.md
       - "Issue #1751 SSH Design": architecture/issue-1751-go-ssh-design.md
       - "Issue #1818 Windows Observation Lock Design": architecture/issue-1818-windows-observation-lock-design.md
+      - "Issue #1859 Go Cutover Check Fixes Design": architecture/issue-1859-go-cutover-ci-fixes-design.md
       - "Issue #1510 Code Quality Architecture Preflight": architecture/issue-1510-code-quality-preflight.md
       - "Issue #1372 Capture Spec Version Preflight": architecture/issue-1372-capture-spec-version-preflight.md
       - "Issue #1121 Pack Boundary Preflight": architecture/issue-1121-pack-boundary-preflight.md

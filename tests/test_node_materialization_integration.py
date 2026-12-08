@@ -211,6 +211,8 @@ def test_dynamic_composition_node_starts_immutably_from_config_id(tmp_path):
 def test_realize_routes_base_container_spec_through_materializer(tmp_path):
     """realize() materializes a base-container-materialized node directly (no compose-up)."""
     from aptl.core.deployment.realization import (
+        DeploymentNetworkAttachment,
+        DeploymentNetworkRealization,
         DeploymentNodeRealization,
         DeploymentRealizationSpec,
     )
@@ -226,13 +228,26 @@ def test_realize_routes_base_container_spec_through_materializer(tmp_path):
         name="e2e-realize",
         service_name=None,
         container_name=None,
-        networks=(),
+        # A node without a network starts on Docker's default bridge, which the
+        # native range policy refuses. Declare a lab network, as scenarios do.
+        networks=("e2e-net",),
+        network_attachments=(
+            DeploymentNetworkAttachment(network="e2e-net", ipv4_address="172.31.1.10"),
+        ),
         os="linux",
         runtime=RuntimeConfiguration(
             packages=[RuntimePackage(manager="apt", name="curl", version="*")],
         ),
     )
-    spec = DeploymentRealizationSpec(profiles=(), nodes=(node,), networks=())
+    spec = DeploymentRealizationSpec(
+        profiles=(),
+        nodes=(node,),
+        networks=(
+            DeploymentNetworkRealization(
+                name="e2e-net", cidr="172.31.1.0/24", gateway="172.31.1.1"
+            ),
+        ),
+    )
     # The node is base-container-materialized by shape -- runtime state, no image, no service --
     # so nothing is left for Compose and realize() routes it straight to the
     # generic materializer. (The old whole-spec image_free flag was removed when
@@ -255,3 +270,10 @@ def test_realize_routes_base_container_spec_through_materializer(tmp_path):
             capture_output=True,
             text=True,
         )
+        networks = backend.host_list_lab_networks(backend._project_name)
+        if networks:
+            subprocess.run(
+                ["docker", "network", "rm", *networks],
+                capture_output=True,
+                text=True,
+            )
