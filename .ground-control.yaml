@@ -18,6 +18,7 @@ workflow:
   format_command: pre-commit run
   codex_review:
     pre_push_cap: 1
+    parallel: 2
 sonarcloud:
   project_key: Brad-Edwards_aptl
   organization: brad-edwards

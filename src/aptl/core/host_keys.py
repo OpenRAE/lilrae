@@ -17,14 +17,14 @@ discipline the credential renderer uses.
 """
 
 import asyncio
-import os
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import asyncssh
 
 from aptl.core.snapshot import SSHEndpoint
+from aptl.utils.atomic_write import write_file_atomic
+from aptl.utils.file_modes import FileModeError, enforce_mode
 from aptl.utils.logging import get_logger
 
 log = get_logger("host_keys")
@@ -195,48 +195,25 @@ def _write_known_hosts(project_dir: Path, lines: list[str]) -> Path:
             f"known_hosts parent {parent} resolves to {parent.resolve()}, "
             f"not {expected_parent}; refusing to write through a symlink."
         )
-    _enforce_mode(parent, _DIR_MODE, "directory")
-
-    content = "".join(f"{line}\n" for line in lines)
-    _atomic_write(target, content)
+    content = "".join(f"{line}\n" for line in lines).encode("utf-8")
+    try:
+        enforce_mode(parent, _DIR_MODE)
+        write_file_atomic(target, content, mode=_FILE_MODE, verify_mode=True)
+    except FileModeError as exc:
+        kind = "directory" if exc.path == parent else "file"
+        raise _mode_error(exc, kind) from exc
     return target
 
 
-def _enforce_mode(path: Path, mode: int, kind: str) -> None:
-    """``chmod`` *path* to *mode* and, on POSIX, verify it stuck."""
-    try:
-        path.chmod(mode)
-    except (OSError, NotImplementedError) as exc:
-        if os.name == "posix":
-            raise HostKeyError(
-                f"Could not set mode {oct(mode)} on known_hosts {kind} "
-                f"{path}: {exc}"
-            ) from exc
-        return  # pragma: no cover
-    if os.name != "posix":  # pragma: no cover
-        return
-    effective = path.stat().st_mode & 0o777
-    if effective != mode:
-        raise HostKeyError(
-            f"known_hosts {kind} {path} retained mode {oct(effective)}, "
-            f"required {oct(mode)}"
+def _mode_error(exc: FileModeError, kind: str) -> HostKeyError:
+    """Translate a mode failure into the known_hosts error message."""
+
+    if exc.effective is None:
+        return HostKeyError(
+            f"Could not set mode {oct(exc.required)} on known_hosts {kind} "
+            f"{exc.path}: {exc.__cause__}"
         )
-
-
-def _atomic_write(target: Path, content: str) -> None:
-    """Write *content* to *target* via a temp file + ``os.replace``."""
-    parent = target.parent
-    fd, tmp_name = tempfile.mkstemp(
-        dir=parent, prefix=f".{target.name}.", suffix=".tmp"
+    return HostKeyError(
+        f"known_hosts {kind} {exc.path} retained mode {oct(exc.effective)}, "
+        f"required {oct(exc.required)}"
     )
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-    _enforce_mode(target, _FILE_MODE, "file")

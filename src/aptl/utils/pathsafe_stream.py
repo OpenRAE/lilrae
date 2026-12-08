@@ -21,17 +21,13 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from aptl.utils._pathsafe_core import (
-    _open_base_fd,
-    _open_dir_nofollow_or_create,
-    _split_components,
-    _walk_to_parent,
+    open_base_fd,
+    open_dir_nofollow_or_create,
+    split_components,
+    walk_to_parent,
 )
-from aptl.utils.pathsafe import (
-    _TMP_COUNTER,
-    _create_temp_leaf,
-    _discard_temp_leaf,
-    write_all,
-)
+from aptl.utils.atomic_write import StagedFile
+from aptl.utils.pathsafe import stage_nofollow
 
 #: Bytes written between two free-space checks.
 _RESERVE_CHECK_INTERVAL = 64 * 1024 * 1024
@@ -65,32 +61,35 @@ def _digest_of(parent_fd: int, name: str) -> tuple[str, int]:
     return hasher.hexdigest(), size
 
 
-def _stream_to_temp(
-    parent_fd: int, chunks: Iterable[bytes], reserve_fraction: float
-) -> tuple[str, str, int]:
-    """Write ``chunks`` to a synced temporary inode; return name, digest, size."""
-    tmp_fd, tmp_name = _create_temp_leaf(
-        f".content.{os.getpid()}.{next(_TMP_COUNTER)}.tmp", parent_fd
-    )
+def _stream_to(
+    staged: StagedFile, chunks: Iterable[bytes], reserve_fraction: float
+) -> tuple[str, int]:
+    """Write ``chunks`` to ``staged``; return their SHA-256 digest and size."""
     hasher = hashlib.sha256()
     size = 0
     next_check = 0
+    for chunk in chunks:
+        if size >= next_check:
+            staged.handle.flush()
+            require_free_space(staged.handle.fileno(), reserve_fraction)
+            next_check = size + _RESERVE_CHECK_INTERVAL
+        hasher.update(chunk)
+        staged.handle.write(chunk)
+        size += len(chunk)
+    return hasher.hexdigest(), size
+
+
+def _publish_verified(
+    staged: StagedFile, parent_fd: int, name: str, expected: tuple[str, int]
+) -> None:
+    """Link ``staged`` as ``name``; accept an existing file with the same digest."""
     try:
-        try:
-            for chunk in chunks:
-                if size >= next_check:
-                    require_free_space(tmp_fd, reserve_fraction)
-                    next_check = size + _RESERVE_CHECK_INTERVAL
-                hasher.update(chunk)
-                write_all(tmp_fd, chunk)
-                size += len(chunk)
-            os.fsync(tmp_fd)
-        finally:
-            os.close(tmp_fd)
-    except BaseException:
-        _discard_temp_leaf(tmp_name, parent_fd)
-        raise
-    return tmp_name, hasher.hexdigest(), size
+        staged.publish(name, create_once=True)
+    except FileExistsError:
+        if _digest_of(parent_fd, name) != expected:
+            raise
+        staged.discard()
+        os.fsync(parent_fd)
 
 
 def create_exclusive_stream_nofollow(
@@ -105,28 +104,16 @@ def create_exclusive_stream_nofollow(
     An existing file is accepted only when its digest and size agree; any
     other existing content raises ``FileExistsError``.
     """
-    components = _split_components(relative_path)
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(relative_path)
+    base_fd = open_base_fd(base_dir)
     parent_fd = base_fd
     try:
-        parent_fd = _walk_to_parent(
-            components[:-1], base_fd, open_dir=_open_dir_nofollow_or_create
+        parent_fd = walk_to_parent(
+            components[:-1], base_fd, open_dir=open_dir_nofollow_or_create
         )
-        tmp_name, digest, size = _stream_to_temp(parent_fd, chunks, reserve_fraction)
-        try:
-            os.link(
-                tmp_name,
-                components[-1],
-                src_dir_fd=parent_fd,
-                dst_dir_fd=parent_fd,
-                follow_symlinks=False,
-            )
-        except FileExistsError:
-            if _digest_of(parent_fd, components[-1]) != (digest, size):
-                raise
-        finally:
-            _discard_temp_leaf(tmp_name, parent_fd)
-        os.fsync(parent_fd)
+        with stage_nofollow(parent_fd, "content") as staged:
+            digest, size = _stream_to(staged, chunks, reserve_fraction)
+            _publish_verified(staged, parent_fd, components[-1], (digest, size))
         return digest, size
     finally:
         if parent_fd != base_fd:
@@ -147,28 +134,16 @@ def create_content_addressed_nofollow(
     digest and size agree. Any other existing content raises
     ``FileExistsError``.
     """
-    components = _split_components(directory)
-    base_fd = _open_base_fd(base_dir)
+    components = split_components(directory)
+    base_fd = open_base_fd(base_dir)
     parent_fd = base_fd
     try:
-        parent_fd = _walk_to_parent(
-            components, base_fd, open_dir=_open_dir_nofollow_or_create
+        parent_fd = walk_to_parent(
+            components, base_fd, open_dir=open_dir_nofollow_or_create
         )
-        tmp_name, digest, size = _stream_to_temp(parent_fd, chunks, reserve_fraction)
-        try:
-            os.link(
-                tmp_name,
-                digest,
-                src_dir_fd=parent_fd,
-                dst_dir_fd=parent_fd,
-                follow_symlinks=False,
-            )
-        except FileExistsError:
-            if _digest_of(parent_fd, digest) != (digest, size):
-                raise
-        finally:
-            _discard_temp_leaf(tmp_name, parent_fd)
-        os.fsync(parent_fd)
+        with stage_nofollow(parent_fd, "content") as staged:
+            digest, size = _stream_to(staged, chunks, reserve_fraction)
+            _publish_verified(staged, parent_fd, digest, (digest, size))
         if _digest_of(parent_fd, digest) != (digest, size):
             raise OSError(errno.EIO, "content-addressed post-write verification failed")
         return digest, size

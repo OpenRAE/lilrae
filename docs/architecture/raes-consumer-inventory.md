@@ -14,11 +14,10 @@ boundaries, so the contract is the capability.
 ## Scope
 
 - The inventory describes `src/` after the merge of `dev` into `go-cutover`
-  (#1758) and the merge of #1740, with RAES 11.0.0 and raes-env-packs 7.2.4
-  from `uv.lock`.
-- At that revision, `src/` has 650 import statements of RAES and env-packs
-  modules in 212 files. 551 statements are at module level, 64 are under
-  `TYPE_CHECKING`, and 35 are inside functions. They import 390 names from 129
+  (#1861), with RAES 12.0.0 and raes-env-packs 7.2.4 from `uv.lock`.
+- At that revision, `src/` has 651 import statements of RAES and env-packs
+  modules in 211 files. 552 statements are at module level, 64 are under
+  `TYPE_CHECKING`, and 35 are inside functions. They import 384 names from 131
   modules.
 - The Python `ast` module finds each import statement. The scan does not
   import the product code.
@@ -132,11 +131,12 @@ Owner: [rae#1784](https://github.com/OpenRAE/rae/issues/1784).
 
 | Module | Names | LilRAE areas |
 | --- | --- | --- |
-| `raes.runtime_configuration` | `GeneratedArtifactValueSource`, `RuntimeConfiguration`, `RuntimeControlInterface`, `RuntimeOrchestrationAuthority`, `ServiceUnitActiveState`, `ServiceUnitEnabledState` | `aptl_techvault`, `backends`, `core/deployment` |
+| `raes.runtime_configuration` | `RuntimeConfiguration`, `RuntimeControlInterface`, `RuntimeOrchestrationAuthority`, `ServiceUnitActiveState`, `ServiceUnitEnabledState` | `aptl_techvault`, `backends`, `core/deployment` |
 | `raes.runtime_database` | `RuntimeDatabaseService` | `aptl_techvault` |
 | `raes.runtime_filesystem` | `RuntimeFilesystemEntryType` | `backends` |
 | `raes.runtime_mounts` | `RuntimeMountSourceKind` | `backends` |
 | `raes.runtime_platform_application` | `RuntimePlatformApplication` | `aptl_techvault` |
+| `raes_contracts.generated_artifact_value` | `GeneratedArtifactValueSource` | `core/deployment` |
 
 ### SDL instantiation, variation, and modules
 
@@ -273,13 +273,14 @@ Owner: [rae#1791](https://github.com/OpenRAE/rae/issues/1791).
 | `raes_contracts.contracts` | `CleanupObligationModel`, `CleanupObligationResultModel`, `TrialCleanupPlanModel`, `TrialCleanupReceiptModel`, `validate_trial_cleanup_receipt` | `backends` |
 | `raes_contracts.contracts.time_model` | `RealizedTimeModelProvenanceModel`, `TimeModelDeclarationModel` | `core/archival` |
 | `raes_contracts.contracts.trial_replacement_archive` | `replacement_resources_reusable` | `backends` |
+| `raes_contracts.contracts.workflow_dispatch` | `WorkflowStepDispatch`, `WorkflowStepResponse` | `backends` |
 | `raes_contracts.evaluation` | `EvaluationExecutionState`, `EvaluationHistoryEvent`, `EvaluationHistoryEventType`, `EvaluationResultContract`, `EvaluationResultStatus` | `backends` |
 | `raes_contracts.realization_observation` | `ObservedOperatingSystemIdentity`, `RealizationObservation`, `RealizationObservationDisclosure` | `backends` |
 | `raes_contracts.realization_observation_demand` | `compute_substrate_collection_addresses` | `backends` |
 | `raes_contracts.realization_operational_observation` | `bind_compute_substrate_observations`, `bind_operating_system_observations` | `backends` |
 | `raes_contracts.runtime_state` | `ApplyResult`, `OperationReceipt`, `OperationState`, `OperationStatus`, `RuntimeSnapshot`, `RuntimeSnapshotEnvelope`, `SnapshotEntry` | `backends`, `core`, `validation` |
 | `raes_contracts.trial_unit` | `TrialUnitRequest`, `TrialUnitResult`, `validate_trial_unit_result` | `backends`, `core`, `workbench` |
-| `raes_contracts.workflow` | `WorkflowExecutionContract`, `WorkflowExecutionState`, `WorkflowHistoryEvent`, `WorkflowHistoryEventType`, `WorkflowResultContract`, `WorkflowStatus`, `WorkflowStepExecutionState`, `WorkflowStepLifecycle`, `WorkflowStepOutcome` | `backends`, `core/runtime` |
+| `raes_contracts.versions` | `WORKFLOW_DISPATCH_CONTRACTS` | `backends` |
 | `raes_runtime` | `RuntimeControlPlane` | `backends` |
 | `raes_runtime.backend_account_credentials` | `plan_has_account_credentials` | `backends` |
 | `raes_runtime.control_plane` | `RuntimeControlPlane` | `backends`, `validation` |

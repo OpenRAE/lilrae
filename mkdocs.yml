@@ -217,6 +217,7 @@ nav:
       - Seat access preflight: specs/1178-vm-seat-access-preflight.md
       - Native request observation assessment: architecture/issue-1420-request-observation-decision.md
       - Participant architecture assessment: architecture/participant-tool-admission.md
+      - "Issue #1846 Redaction Scan Design": architecture/issue-1846-redaction-scan-design.md
       - "Issue #1707 Admitted Participant Smoke Providers": architecture/issue-1707-participant-smoke-provider-preflight.md
       - "Issue #1705 TechVault Capture Context": architecture/issue-1705-techvault-capture-context-preflight.md
       - "Issue #1705 TechVault Capture Context Design": architecture/issue-1705-techvault-capture-context-design.md
@@ -338,7 +339,10 @@ nav:
     - Shared containment wrapper: architecture/containment-wrapper.md
     - CI verification: architecture/ci-verification.md
     - Design-check tools: architecture/design-checks.md
+    - "Issue #1511 Shared Concerns Preflight": architecture/issue-1511-shared-concerns-preflight.md
+    - "Issue #1826 Atomic Writes and File Modes Design": architecture/issue-1826-atomic-writes-design.md
     - "Issue #1510 Code Quality Architecture Design": architecture/issue-1510-code-quality-design.md
+    - "Issue #1512 Redaction Flag Rules Design": architecture/issue-1512-redaction-rules-design.md
     - "Issue #1372 Capture Spec Version Design": architecture/issue-1372-capture-spec-version-design.md
     - Pack Boundary: architecture/pack-boundary-design.md
     - "Owned Descendant Reporting Design": architecture/issue-1130-owned-descendant-reporting-design.md

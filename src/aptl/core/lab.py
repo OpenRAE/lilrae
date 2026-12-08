@@ -121,6 +121,7 @@ from aptl.core.sysreqs import (
     check_scenario_max_map_count,
     docker_mode_for_containment,
 )
+from aptl.utils.atomic_write import write_file_atomic
 from aptl.utils.logging import get_logger
 from aptl.utils.redaction import redact
 
@@ -3174,6 +3175,7 @@ def _step_activate_operator_access(ctx: _LabStartContext) -> LabResult | None:
         accesses,
         operator_public_key=_operator_public_key(ctx),
         operator_key_path=ctx.ssh_key_path,
+        progress=ctx.progress,
     )
     for failure in failures:
         log.error("Operator access failed: %s", failure)
@@ -4167,7 +4169,6 @@ def _step_sync_mcp_config(ctx: _LabStartContext) -> LabResult | None:
 def _persist_mcp_run_admission(ctx: _LabStartContext) -> None:
     """Keep guest discovery on the same exact trial as startup."""
     from aptl.backends.raes_profiles import normalized_identifier_aliases
-    from aptl.core._soc_ca_io import _atomic_write
     from aptl.core.mcp_policy import McpRunAdmission
     from aptl.core.mcp_smoke_contract import (
         AdmittedAddress,
@@ -4218,10 +4219,12 @@ def _persist_mcp_run_admission(ctx: _LabStartContext) -> None:
             for node in admitted.realization.nodes
         ),
     )
-    _atomic_write(
+    write_file_atomic(
         ctx.project_dir / _STATE_DIR_NAME / "mcp-admission.json",
         (admission.model_dump_json() + "\n").encode(),
         mode=0o600,
+        verify_mode=True,
+        make_parents=True,
     )
 
 
@@ -5418,9 +5421,13 @@ def _sync_mcp_config_keys(
 
     created = source_path == example_path
     if updated or created or server_ids is not None:
-        from aptl.core._soc_ca_io import _atomic_write
-
-        _atomic_write(mcp_path, (json.dumps(cfg, indent=2) + "\n").encode(), mode=0o600)
+        write_file_atomic(
+            mcp_path,
+            (json.dumps(cfg, indent=2) + "\n").encode(),
+            mode=0o600,
+            verify_mode=True,
+            make_parents=True,
+        )
         action = "created" if created else "refreshed"
         details = f" ({', '.join(updated)})" if updated else ""
         log.info("MCP sync: %s %s%s", action, mcp_path.name, details)

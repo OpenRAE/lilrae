@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +32,7 @@ from aptl.appliance.seat.image import (
     resolve_seat_image,
     verified_cached_disk,
 )
+from aptl.utils.atomic_write import write_file_atomic
 
 SELECTION_SCHEMA = "aptl.seat-image-selection/v1"
 
@@ -155,34 +155,15 @@ def save_selection(
     }
     payload = json.dumps(document, separators=(",", ":"), sort_keys=True).encode()
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
-    file_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
     if hasattr(os, "O_NOFOLLOW"):
         directory_flags |= os.O_NOFOLLOW
-        file_flags |= os.O_NOFOLLOW
     try:
         directory_fd = os.open(path.parent, directory_flags)
     except OSError as exc:
         raise SeatImageError("seat image selection directory is unsafe") from exc
-    temporary_name = f".{secrets.token_hex(8)}.partial"
     try:
-        temporary_fd = os.open(
-            temporary_name, file_flags, 0o600, dir_fd=directory_fd
-        )
-        with os.fdopen(temporary_fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(
-            temporary_name,
-            path.name,
-            src_dir_fd=directory_fd,
-            dst_dir_fd=directory_fd,
-        )
+        write_file_atomic(path.name, payload, dir_fd=directory_fd)
     finally:
-        try:
-            os.unlink(temporary_name, dir_fd=directory_fd)
-        except FileNotFoundError:
-            pass
         os.close(directory_fd)
 
 

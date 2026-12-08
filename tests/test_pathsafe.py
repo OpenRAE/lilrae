@@ -8,6 +8,7 @@ path component-by-component with ``os.open(..., O_NOFOLLOW, dir_fd=...)``
 can be swapped underneath a check.
 """
 
+import errno
 import os
 import threading
 
@@ -340,47 +341,49 @@ class TestCreateExclusiveNofollowDurability:
 
     def test_a_refusal_to_make_progress_is_an_error(self, tmp_path, monkeypatch):
         monkeypatch.setattr(os, "write", lambda fd, buf: 0)
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as raised:
             create_exclusive_nofollow(tmp_path, "stuck.bin", b"nonempty")
+        monkeypatch.undo()
+
+        assert raised.value.errno == errno.EIO
+        assert list(tmp_path.iterdir()) == []
 
     def test_failed_write_strands_no_partial_final_or_temp(self, tmp_path, monkeypatch):
         # ADR-050: a partial write must never publish a half-written final file
         # or a false "exists" state; the temp inode is always cleaned up.
-        import aptl.utils.pathsafe as pathsafe
-
-        def boom(fd, data):
+        def boom(fd):
             raise OSError("simulated disk failure")
 
-        monkeypatch.setattr(pathsafe, "write_all", boom)
+        monkeypatch.setattr(os, "fsync", boom)
         with pytest.raises(OSError):
             create_exclusive_nofollow(tmp_path, "rec.json", b"data")
+        monkeypatch.undo()
 
         assert not (tmp_path / "rec.json").exists()
         # No stranded temporary publish inode remains.
         assert list(tmp_path.glob(".rec.json*")) == []
 
     @pytest.mark.parametrize("write_fails", [False, True])
-    def test_stale_temp_collision_uses_and_cleans_retry_name(
+    def test_a_name_that_looks_staged_is_never_removed(
         self, tmp_path, monkeypatch, write_fails
     ):
-        import aptl.utils.pathsafe as pathsafe
-
-        monkeypatch.setattr(pathsafe, "_TMP_COUNTER", iter((0, 1)))
-        stale = tmp_path / f".record.json.{os.getpid()}.0.tmp"
-        stale.write_bytes(b"stale")
+        foreign = tmp_path / ".record.json.0000000000000000.tmp"
+        foreign.write_bytes(b"foreign")
         if write_fails:
 
-            def fail_write(fd, data):
+            def fail_fsync(fd):
                 raise OSError("simulated disk failure")
 
-            monkeypatch.setattr(pathsafe, "write_all", fail_write)
+            monkeypatch.setattr(os, "fsync", fail_fsync)
             with pytest.raises(OSError, match="simulated disk failure"):
                 create_exclusive_nofollow(tmp_path, "record.json", b"new")
+            monkeypatch.undo()
             assert not (tmp_path / "record.json").exists()
         else:
             create_exclusive_nofollow(tmp_path, "record.json", b"new")
             assert (tmp_path / "record.json").read_bytes() == b"new"
-        assert list(tmp_path.glob(".record.json*")) == []
+        assert list(tmp_path.glob(".record.json*")) == [foreign]
+        assert foreign.read_bytes() == b"foreign"
 
     def test_parent_directory_is_fsynced(self, tmp_path):
         fsynced_modes = []
@@ -588,15 +591,15 @@ class TestReplacePrivateNofollow:
     ):
         outside = tmp_path / "outside.txt"
         outside.write_bytes(b"keep")
-        write_temp = pathsafe._write_temp_leaf
+        replace = os.replace
 
-        def write_then_swap(parent_fd, leaf, data):
-            name = write_temp(parent_fd, leaf, data)
-            os.symlink(outside, leaf, dir_fd=parent_fd)
-            return name
+        def swap_then_replace(source, destination, *, src_dir_fd, dst_dir_fd):
+            os.symlink(outside, destination, dir_fd=dst_dir_fd)
+            replace(source, destination, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
 
-        monkeypatch.setattr(pathsafe, "_write_temp_leaf", write_then_swap)
+        monkeypatch.setattr(os, "replace", swap_then_replace)
         replace_private_nofollow(tmp_path, "env/node.env", b"NEW=1\n")
+        monkeypatch.undo()
 
         leaf = tmp_path / "env" / "node.env"
         assert outside.read_bytes() == b"keep"
@@ -624,7 +627,7 @@ class TestReplacePrivateNofollow:
 
     @pytest.mark.parametrize(
         ("owner", "step"),
-        [(pathsafe, "write_all"), (pathsafe.os, "rename")],
+        [(pathsafe.os, "fsync"), (pathsafe.os, "replace")],
         ids=["while-writing", "before-rename"],
     )
     def test_an_interrupted_replacement_keeps_the_previous_file(

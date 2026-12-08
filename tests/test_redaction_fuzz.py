@@ -7,15 +7,15 @@ helper:
   must not mutate its argument.
 - Long inline-credential-shaped strings must be processed within a
   deadline — the multi-pattern regex set
-  (``_SENSITIVE_KV_RE`` / ``_AUTHORIZATION_RE`` / ``_CLI_FLAG_RE`` /
-  ``_COOKIE_HEADER_RE`` / ``_URL_USERINFO_RE`` / ``_PEM_BLOCK_RE``)
+  (``SENSITIVE_KV_RE`` / ``AUTHORIZATION_RE`` / ``CLI_FLAG_RE`` /
+  ``COOKIE_HEADER_RE`` / ``URL_USERINFO_RE`` / ``redact_pem_blocks``)
   is the obvious place ReDoS could be introduced if a future change
   swapped a bounded character class for a nested quantifier.
 - Dict keys whose lowercase form contains a sensitive token (and are
   not in the safe-allowlist) must have their values replaced with
-  ``REDACTED``. The pre-/post-images for that property come from
-  ``aptl.utils.redaction`` directly so the test follows the helper if
-  the token set changes.
+  ``REDACTED``. The pre-/post-images for that property come from the
+  shared key rules in ``redaction_rules.json``, so the test follows the
+  rules if the token set changes.
 
 Run with ``pytest -m fuzz tests/test_redaction_fuzz.py``.
 """
@@ -26,7 +26,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from aptl.utils import redaction
+from aptl.utils._redaction_rules import RULES
 from aptl.utils.redaction import REDACTED, redact
 
 pytestmark = pytest.mark.fuzz
@@ -91,8 +91,8 @@ def _assert_redacted_shape(value):
 # Hypothesis explores compound keys (``my_password_field``,
 # ``access_token``, ``customer_secret_v2``) rather than just the literal
 # token.
-_SAFE_KEY_NAMES = redaction._SAFE_KEY_NAMES
-_SENSITIVE_TOKENS = redaction._SENSITIVE_TOKENS
+_SAFE_KEY_NAMES = RULES.key_rules.safe_names
+_SENSITIVE_TOKENS = RULES.key_rules.sensitive_tokens
 
 
 @st.composite
@@ -142,16 +142,16 @@ def test_redact_masks_sensitive_dict_values(sensitive_key, value):
 # Strategy targeted at the credential-shaped branches of the redaction
 # regex set. Plain ``st.text`` produces noise that rarely matches the
 # credential prefixes, so future ReDoS regressions in
-# ``_SENSITIVE_KV_RE`` / ``_AUTHORIZATION_RE`` / ``_BARE_BEARER_RE`` /
-# ``_CLI_FLAG_RE`` / ``_COOKIE_HEADER_RE`` / ``_URL_USERINFO_RE`` /
-# ``_PEM_BLOCK_RE`` could slip past. Each template is paired with a
+# ``SENSITIVE_KV_RE`` / ``AUTHORIZATION_RE`` / ``BARE_BEARER_RE`` /
+# ``CLI_FLAG_RE`` / ``COOKIE_HEADER_RE`` / ``URL_USERINFO_RE`` /
+# ``redact_pem_blocks`` could slip past. Each template is paired with a
 # long random tail so a catastrophic backtracker on the tail-side of
 # any of these patterns trips the deadline.
 # Tail alphabet excludes characters that terminate any of the
 # value-side patterns in ``aptl.utils.redaction``: ``\r``/``\n`` and
 # whitespace (terminator for several regex value classes), ``'``/``"``
 # (quote terminator), ``@`` (URL userinfo terminator), and the
-# punctuation that ``_SENSITIVE_KV_RE`` rejects (``& , ; |``). Within
+# punctuation that ``SENSITIVE_KV_RE`` rejects (``& , ; |``). Within
 # that restriction the alphabet is intentionally diverse so a future
 # catastrophic-backtracker on the value side has plenty of varied
 # tail to chew on.

@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
-import secrets
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +14,7 @@ import rfc8785
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aptl.utils.deterministic_archive import open_nofollow
+from aptl.utils.atomic_write import write_file_atomic
 
 
 class ApplianceBootstrapError(RuntimeError):
@@ -84,31 +84,16 @@ def _new_identity(entropy: Callable[[int], bytes]) -> OverlayIdentity:
 def _persist_create_once(path: Path, identity: OverlayIdentity) -> bool:
     """Atomically publish an identity unless another initializer won the race."""
 
-    temporary = path.with_name(f".identity.{os.getpid()}-{secrets.token_hex(8)}")
     payload = rfc8785.dumps(identity.model_dump(mode="json"))
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
     try:
-        fd = os.open(temporary, flags, 0o600)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        try:
-            os.link(temporary, path, follow_symlinks=False)
-            return True
-        except FileExistsError:
-            return False
+        write_file_atomic(path, payload, create_once=True)
+        return True
+    except FileExistsError:
+        return False
     except OSError as exc:
         raise ApplianceBootstrapError(
             "overlay identity could not be persisted"
         ) from exc
-    finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
 
 
 def initialize_overlay_state(

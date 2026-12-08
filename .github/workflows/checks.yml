@@ -93,6 +93,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The architecture check diffs against the merge base of the base revision.
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -107,6 +109,10 @@ jobs:
       - name: Secrets and fast hygiene
         run: pre-commit run --all-files --show-diff-on-failure
       - name: Dependency freshness and complexity (CI only)
+        env:
+          # The architecture check holds the lines changed since this revision to
+          # ADR-064 in every module. Other events check enrolled code only.
+          LILRAE_ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: pre-commit run --config .pre-commit-ci.yaml --all-files --show-diff-on-failure
 
   docs:
@@ -523,6 +529,8 @@ jobs:
               tests/test_hostenv.py
               tests/test_lab_init_cli.py
               tests/test_lifecycle_policy.py
+              tests/test_lifecycle_guard.py::test_missing_shared_lock_reports_unsupported_not_busy
+              tests/test_lifecycle_guard.py::test_missing_exclusive_lock_reports_unavailable_not_busy
               tests/test_session.py
               tests/test_sysreqs.py
               tests/test_version.py
@@ -929,7 +937,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: web/caddy-build/go.mod
           cache-dependency-path: web/caddy-build/go.sum
@@ -1885,7 +1893,7 @@ jobs:
       # A merge group runs as a branch analysis of its gh-readonly-queue ref.
       # That tree is the dev tree after the merge, so the gate judges it as it
       # judges a push to dev (ADR-068).
-      - uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65 # v8.4.1
+      - uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
         if: (needs.changes.outputs.python == 'true' || needs.changes.outputs.mcp == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.go == 'true')
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

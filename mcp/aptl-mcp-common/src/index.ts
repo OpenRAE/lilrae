@@ -27,6 +27,7 @@ export {
   redactBasicAuthUser,
   redactNtlmHashFlag,
   redactLdapPasswordFlag,
+  isFlagCredentialTool,
   experimentNoRedactActive,
 } from './redaction.js';
 export type { LabConfig } from './config.js';

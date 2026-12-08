@@ -186,7 +186,7 @@ def test_interrupted_publication_recovers_ownership_without_losing_manual_data(
 ):
     from aptl.workbench import client_files
 
-    original_write = client_files._atomic_write
+    original_write = client_files.write_file_atomic
 
     def fail_state(path, *args, **kwargs):
         if path.name == "claude-mcp-owned.json":
@@ -197,10 +197,10 @@ def test_interrupted_publication_recovers_ownership_without_losing_manual_data(
     target.write_text('{"mcpServers":{"manual":{"command":"mine"}}}')
     record = access_record()
     entry = {"aptl-seat-1-red": {"command": "ssh", "args": ["first"]}}
-    monkeypatch.setattr(client_files, "_atomic_write", fail_state)
+    monkeypatch.setattr(client_files, "write_file_atomic", fail_state)
     with pytest.raises(OSError):
         client_files.publish_client_config(tmp_path, "claude", record, entry)
-    monkeypatch.setattr(client_files, "_atomic_write", original_write)
+    monkeypatch.setattr(client_files, "write_file_atomic", original_write)
     client_files.publish_client_config(tmp_path, "claude", record, entry)
     assert json.loads(target.read_text())["mcpServers"]["manual"] == {"command": "mine"}
     assert not (tmp_path / ".aptl/claude-mcp-pending.json").exists()

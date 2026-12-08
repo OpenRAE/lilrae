@@ -1,7 +1,7 @@
 """Shared no-follow containment primitives for :mod:`aptl.utils.pathsafe`.
 
 This is the leaf of the pathsafe trio: the untrusted-path validation
-(:func:`_split_components`), the ``REASON_*`` codes and
+(:func:`split_components`), the ``REASON_*`` codes and
 :class:`PathContainmentError`, the trusted base-fd opener, and the
 component-by-component walkers used by both the read side
 (:mod:`aptl.utils._pathsafe_read`) and the write side
@@ -46,7 +46,7 @@ class PathContainmentError(Exception):
         self.reason = reason
 
 
-def _split_components(relative_path: str | Path) -> list[str]:
+def split_components(relative_path: str | Path) -> list[str]:
     """Validate and split ``relative_path`` into literal ``/``-separated
     components, rejecting anything that could escape or be ambiguous.
 
@@ -80,7 +80,7 @@ def _split_components(relative_path: str | Path) -> list[str]:
     return components
 
 
-def _reason_for(exc: OSError, component: str, parent_fd: int) -> str:
+def reason_for(exc: OSError, component: str, parent_fd: int) -> str:
     """Classify a failed component open into a stable ``REASON_*`` code.
 
     ``ELOOP`` is the unambiguous no-follow-hit-a-symlink signal for a leaf
@@ -105,7 +105,7 @@ def _reason_for_missing_component(component: str, parent_fd: int) -> str:
 
     Called only for the ``ENOENT``/``ENOTDIR`` case, where a symlinked
     intermediate component surfaces as ``ENOTDIR`` rather than ``ELOOP``
-    (see :func:`_reason_for`).
+    (see :func:`reason_for`).
     """
     try:
         st = os.stat(component, dir_fd=parent_fd, follow_symlinks=False)
@@ -114,7 +114,7 @@ def _reason_for_missing_component(component: str, parent_fd: int) -> str:
     return REASON_SYMLINK if stat.S_ISLNK(st.st_mode) else REASON_NOT_FOUND
 
 
-def _open_base_fd(base_dir: Path | str) -> int:
+def open_base_fd(base_dir: Path | str) -> int:
     """Open base_dir as a read-only directory file descriptor, the trusted root every walk starts from."""
     try:
         return os.open(base_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
@@ -124,7 +124,7 @@ def _open_base_fd(base_dir: Path | str) -> int:
         ) from exc
 
 
-def _walk(
+def walk(
     components: list[str],
     base_fd: int,
     *,
@@ -154,7 +154,7 @@ def _walk(
         raise
 
 
-def _walk_to_parent(
+def walk_to_parent(
     dir_components: list[str],
     base_fd: int,
     *,
@@ -162,7 +162,7 @@ def _walk_to_parent(
 ) -> int:
     """Walk the directory components under ``base_fd``, returning the leaf's parent fd.
 
-    Like :func:`_walk` but stops at the parent directory of the leaf and returns
+    Like :func:`walk` but stops at the parent directory of the leaf and returns
     that descriptor OPEN (creating intermediate dirs when ``open_dir`` does),
     closing every earlier intermediate. When ``dir_components`` is empty the leaf
     lives directly under ``base_dir``, so ``base_fd`` itself is the parent and is
@@ -183,23 +183,23 @@ def _walk_to_parent(
         raise
 
 
-def _open_dir_nofollow(component: str, parent_fd: int) -> int:
+def open_dir_nofollow(component: str, parent_fd: int) -> int:
     """Open component as a directory under parent_fd, no-follow; raise PathContainmentError on any failure."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
         return os.open(component, flags, dir_fd=parent_fd)
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"rejected path component {component!r}: {exc}",
         ) from exc
 
 
-def _open_dir_nofollow_or_create(component: str, parent_fd: int) -> int:
+def open_dir_nofollow_or_create(component: str, parent_fd: int) -> int:
     """Open ``component`` no-follow, creating it as a real directory if
     (and only if) it does not already exist. A pre-existing symlink or
     non-directory at this path is rejected exactly like
-    :func:`_open_dir_nofollow` — creation never overwrites or follows an
+    :func:`open_dir_nofollow` — creation never overwrites or follows an
     existing entry.
     """
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -209,7 +209,7 @@ def _open_dir_nofollow_or_create(component: str, parent_fd: int) -> int:
         pass
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"rejected path component {component!r}: {exc}",
         ) from exc
     try:
@@ -219,13 +219,13 @@ def _open_dir_nofollow_or_create(component: str, parent_fd: int) -> int:
         pass
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"cannot create directory {component!r}: {exc}",
         ) from exc
     try:
         return os.open(component, flags, dir_fd=parent_fd)
     except OSError as exc:
         raise PathContainmentError(
-            _reason_for(exc, component, parent_fd),
+            reason_for(exc, component, parent_fd),
             f"rejected path component {component!r}: {exc}",
         ) from exc
