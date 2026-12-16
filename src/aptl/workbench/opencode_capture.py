@@ -92,6 +92,9 @@ class OpenCodeCaptureLease:
             ]
         ]
         environment.pop("OPENCODE_PURE")
+        # The plugin imports only Node built-ins. Without this, OpenCode
+        # installs unpinned registry packages before each participant run.
+        environment["npm_config_offline"] = "true"
 
     def retain(self, stdout: bytes, *, failure_reason: str | None = None) -> None:
         """Publish safe partial observations even after timeout or cancellation."""

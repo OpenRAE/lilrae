@@ -123,6 +123,7 @@ def test_capture_enabled_executor_retains_before_private_directory_cleanup(tmp_p
             self.work = Path(options["cwd"])
             config = json.loads((self.work / "opencode.json").read_text())
             assert "OPENCODE_PURE" not in options["env"]
+            assert options["env"]["npm_config_offline"] == "true"
             assert options["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "true"
             assert options["env"]["OPENCODE_DISABLE_DEFAULT_PLUGINS"] == "true"
             assert len(config["plugin"]) == 1
