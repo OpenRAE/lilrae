@@ -6,7 +6,7 @@ LilRAE uses Ground Control for requirements and workflow automation.
 
 Run LilRAE commands, lab lifecycle operations, and tests on the developer
 workstation only with the user's permission. Without that permission, run
-them only in CI or an explicitly approved, isolated test VM, and limit
+them only in CI or an explicitly approved, isolated test VM. Then limit
 workstation work to source edits, static checks, Git operations, and commit
 hygiene. Local and remote test runs must use targeted test paths; full suites
 remain CI-only.
