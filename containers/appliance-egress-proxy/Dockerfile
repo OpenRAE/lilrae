@@ -7,7 +7,7 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # release of it. Alpine removes an older -rN release when it publishes a
 # new one, so an exact -rN pin stops the build.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache python3~3.14.10 \
+    && apk add --no-cache python3~3.14.11 \
     && adduser -D -H -u 65532 proxy
 
 COPY containers/appliance-egress-proxy/proxy.py /usr/local/bin/aptl-egress-proxy
