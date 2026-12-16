@@ -36,8 +36,8 @@ RUN test "$(node --version)" = "v22.23.5" \
 # tarball, verified against its published sha512 integrity (issue #1193).
 # Also drop the unused yarn and corepack tooling (this substrate uses npm only)
 # so their bundled dependencies cannot fail the image vulnerability scan.
-ARG NPM_VERSION=11.21.0
-ARG NPM_SHA512=668bfc2a16a63677a22dd10bb63e5800bb4d9895b82f87c22d3ce37e9cd71b6c3a3121dc7f453181d94ae6e9680ae92c593fbb986514ef08bbf5c3ba46a8af3e
+ARG NPM_VERSION=11.21.3
+ARG NPM_SHA512=e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e
 RUN set -eu; \
     curl -fsSL "https://registry.npmjs.org/npm/-/npm-${NPM_VERSION}.tgz" -o /tmp/npm.tgz; \
     echo "${NPM_SHA512}  /tmp/npm.tgz" | sha512sum -c -; \
@@ -48,47 +48,31 @@ RUN set -eu; \
     rm -rf /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
         /usr/local/lib/node_modules/corepack /usr/local/bin/corepack; \
     test "$(npm --version)" = "${NPM_VERSION}"
-# npm (through 12.x) bundles postcss-selector-parser 7.1.4, which carries a
-# fixed advisory (CVE-2026-104844, fixed in 7.1.6) that no npm release has
-# adopted. npm's ci path requires the module, so upgrade the bundled copy in
-# place to 7.1.6 (identical runtime deps cssesc/util-deprecate, already present)
-# and verify its published sha512 integrity.
-ARG PCSS_VERSION=7.1.6
-ARG PCSS_SHA512=eea0123f384a17697628b6e8459bb1f0209344c746895d3cbd69b22b33f3db6a99ed98d004e798eeb37336808b49489fb49ec752ad061111e6c70fedd1d09d33
-RUN set -eu; \
-    curl -fsSL "https://registry.npmjs.org/postcss-selector-parser/-/postcss-selector-parser-${PCSS_VERSION}.tgz" -o /tmp/pcss.tgz; \
-    echo "${PCSS_SHA512}  /tmp/pcss.tgz" | sha512sum -c -; \
-    pcss=/usr/local/lib/node_modules/npm/node_modules/postcss-selector-parser; \
-    rm -rf "$pcss"; mkdir -p "$pcss"; \
-    tar -xmzf /tmp/pcss.tgz -C "$pcss" --strip-components=1; \
-    rm /tmp/pcss.tgz; \
-    test "$(node -p "require('$pcss/package.json').version")" = "${PCSS_VERSION}"
-# npm 11.21.1 still bundles ip-address 10.7.2 and undici 6.29.0, below the
-# fixes for CVE-2026-111997, CVE-2026-109869 and CVE-2026-109924. Replace
-# only these dependency-free packages with compatible, integrity-pinned fixes.
+# npm 11.21.3 bundles the fixed releases of postcss-selector-parser (7.1.6),
+# ip-address (10.7.5), undici (6.29.1), and semver (7.8.6).
 # Use tar -m for replacements: npm archives share a fixed timestamp, and
 # BuildKit can omit a same-size replacement from the layer if its mtime is
-# unchanged. Undici's old and fixed package.json are both 6290 bytes.
-ARG IP_ADDRESS_VERSION=10.7.4
-ARG IP_ADDRESS_SHA512=0d604c2b278cdb90fbd27ac889392042d879f7f1be9da28e4dea7a86e17d8fe1a678adc3303eb466fc60e5de6a427cfedfc007828bba79a9f62c4097fa5aca0e
-ARG UNDICI_VERSION=6.29.1
-ARG UNDICI_SHA512=12f46552dfd0a8012f5dd41e44c6147f0390b1fce90f3b7292b1b6a3018413fac1381a18bfdb85dfd673b0d0e1e254c51e14ebd973998ca91882e783d7666618
-# npm (through 12.2.1) bundles glob 13.0.6 and minimatch 10.2.5, below the
+# unchanged.
+# npm (through 12.2.3) bundles glob 13.0.6 and minimatch 10.2.5, below the
 # fixes for CVE-2026-118773 (glob 14.0.2) and CVE-2026-118764 (minimatch
 # 11.0.1). npm calls only the API that the new majors keep: minimatch(),
 # minimatch.match(), Minimatch#match, and glob(). Replace both, update
 # path-scurry and brace-expansion, which only they use, and add the new
 # minimatch dependency. Each tarball is integrity-pinned.
-ARG GLOB_MATCH_VERSION=1.0.3
-ARG GLOB_MATCH_SHA512=488ee4c8a1eae175c3468cf0fabf4695166489ad59905ae92d6f7caf6202d81a6bf18905184ddfbe3ce6c421b4c7bf00fbeebd1e60cdac3bd23180599871a928
+ARG GLOB_MATCH_VERSION=1.1.0
+ARG GLOB_MATCH_SHA512=18f9bf0dbbe4e512e68519f15c86bb9d3a4ad31b65e04d308f432c96cb8d889d45211394fb6fbd960502fdd805ec4cb84025a17c4b20c6294c44c09d1cf7c37f
 ARG BRACE_EXPANSION_VERSION=5.0.12
 ARG BRACE_EXPANSION_SHA512=628bd0debce168b308ac38cd0cc90d4b4d6d79af77aa11211b9c72f1febe47497e770dca8bee6c0a822823de368ae2d94c75a881692d830543854d3d88d12299
-ARG MINIMATCH_VERSION=11.0.3
-ARG MINIMATCH_SHA512=8a7cbfe343c41a4349439fcfbfacf79e6e856d101bcb7d86799463094264d969cd0db80f49371d23e0c3bcbaac801743e1c0f9b0cb4c85ea8f3e77a10826bc37
+ARG MINIMATCH_VERSION=11.0.13
+ARG MINIMATCH_SHA512=4d67009649a1da8c273691891f8efa4070083e0e0e39ffeda7546c192eb1b2f75cf719ab851bc898e65a9aa4eb716eb3db67bf0c0b8c9c6c063d2d25a0813cf3
 ARG PATH_SCURRY_VERSION=3.0.0
 ARG PATH_SCURRY_SHA512=d694db42a1f5c08c0c8bf7a5790e657854d30a4cc5b0f7205cd8f0380f181865bf5b8fe41d3dddb2c13b67a347fb3baa34b3b3381d2e683eb5ca5edc01c56182
-ARG GLOB_VERSION=14.0.3
-ARG GLOB_SHA512=035be32300b7aa9742b28e39230d76ee09e9eec3e1aa063c9544210eb02b22cf866e67da6953c5ba8cb2ed6c8b4fd10f642459ee3eda2ddc1485098759eb04a3
+ARG GLOB_VERSION=14.0.9
+ARG GLOB_SHA512=6ffe969e9e3861a0d612382c51db8f78eab65ffd7f66f851a523b0288e7e4290ad2ca1a90b274c5ee4037268aa14e568b133a823e83bbd7c19ae6a73f5b53d2f
+# npm (through 12.2.3) bundles tar 7.5.22. Tar 7.5.24 fixes CVE-2026-140242
+# with the same dependencies and API.
+ARG TAR_VERSION=7.5.24
+ARG TAR_SHA512=b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db
 RUN set -eu; \
     patch_bundle() { \
         package="$1"; version="$2"; digest="$3"; \
@@ -101,13 +85,12 @@ RUN set -eu; \
         test "$(node -p "require('$target/package.json').version")" = "$version"; \
         node -e "require('$target')"; \
     }; \
-    patch_bundle ip-address "${IP_ADDRESS_VERSION}" "${IP_ADDRESS_SHA512}"; \
-    patch_bundle undici "${UNDICI_VERSION}" "${UNDICI_SHA512}"; \
     patch_bundle @isaacs/nonrecursive-glob-match "${GLOB_MATCH_VERSION}" "${GLOB_MATCH_SHA512}"; \
     patch_bundle brace-expansion "${BRACE_EXPANSION_VERSION}" "${BRACE_EXPANSION_SHA512}"; \
     patch_bundle minimatch "${MINIMATCH_VERSION}" "${MINIMATCH_SHA512}"; \
     patch_bundle path-scurry "${PATH_SCURRY_VERSION}" "${PATH_SCURRY_SHA512}"; \
     patch_bundle glob "${GLOB_VERSION}" "${GLOB_SHA512}"; \
+    patch_bundle tar "${TAR_VERSION}" "${TAR_SHA512}"; \
     test "$(npm --version)" = "${NPM_VERSION}"
 # This image's offline cache is an APTL-owned build integration. Resolve the
 # exact compatible pack through the normal acquisition/artifact validators;
