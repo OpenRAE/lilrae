@@ -90,8 +90,13 @@ ARG PATH_SCURRY_VERSION=3.0.0
 ARG PATH_SCURRY_SHA512=d694db42a1f5c08c0c8bf7a5790e657854d30a4cc5b0f7205cd8f0380f181865bf5b8fe41d3dddb2c13b67a347fb3baa34b3b3381d2e683eb5ca5edc01c56182
 ARG GLOB_VERSION=14.0.6
 ARG GLOB_SHA512=3b05e354fdacbd8e44c8b63be557a4f7a0bca8ae3782aaede31b19faa4882dd9da12224f5e477ada671f512371fd3404ad045dbb9b8ce6417aeec7ce36b6a02b
-# npm (through 12.2.3) bundles semver 7.8.5, below the fix for
-# CVE-2026-137201 (semver 7.8.6). Replace it. The tarball is integrity-pinned.
+# npm (through 12.2.3) bundles semver 7.8.5 and tar 7.5.22, below the fixes
+# for CVE-2026-137201 (semver 7.8.6) and CVE-2026-140242 (tar 7.5.24). tar
+# 7.5.24 has the same dependencies and API. Replace both. Each tarball is
+# integrity-pinned. tar 8 fixes the other tar advisories, but npm cannot use
+# it: see .trivyignore.yaml.
+ARG TAR_VERSION=7.5.24
+ARG TAR_SHA512=b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db
 ARG SEMVER_VERSION=7.8.6
 ARG SEMVER_SHA512=f65a52494e0c972de6aedaeec0bb3578b2bafa0cdbcea78117044d8c88c4fbd2ee0e959d61cb6b4254377a3d489608bb8249e9b134673e82cff03a421ea1c827
 RUN set -eu; \
@@ -114,6 +119,7 @@ RUN set -eu; \
     patch_bundle path-scurry "${PATH_SCURRY_VERSION}" "${PATH_SCURRY_SHA512}"; \
     patch_bundle glob "${GLOB_VERSION}" "${GLOB_SHA512}"; \
     patch_bundle semver "${SEMVER_VERSION}" "${SEMVER_SHA512}"; \
+    patch_bundle tar "${TAR_VERSION}" "${TAR_SHA512}"; \
     test "$(npm --version)" = "${NPM_VERSION}"
 # This image's offline cache is an APTL-owned build integration. Resolve the
 # exact compatible pack through the normal acquisition/artifact validators;
