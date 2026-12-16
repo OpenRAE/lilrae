@@ -245,6 +245,7 @@ nav:
       - "Issue #1559 INF-005 Certificate Generation Preflight": architecture/issue-1559-inf-005-preflight.md
       - "Issue #1559 Wazuh TLS Preflight": architecture/issue-1559-wazuh-tls-preflight.md
       - "Issue #1559 Configuration, State, and Key Material Design": architecture/issue-1559-go-config-state-keys-design.md
+      - "Issue #1567 Go Scenario Adapter API and Provider Selection": architecture/issue-1567-scenario-adapter-registry-preflight.md
       - "Issue #1747 Configuration Design": architecture/issue-1747-go-config-design.md
       - "Issue #1748 Project State and Lifecycle Locks Design": architecture/issue-1748-go-project-state-design.md
       - "Issue #1748 Project State and Lifecycle Lock Preflight": architecture/issue-1748-project-state-preflight.md

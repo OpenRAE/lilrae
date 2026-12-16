@@ -2838,6 +2838,12 @@ Edit maintained text at its existing owner. Do not hand-edit generated releases.
 | `web/vite.config.ts` | Repository source | Source interfaces |
 | `web/vitest.config.ts` | Repository source | Source interfaces |
 
+## Issue #1567 source check
+
+[Scenario adapter selection](issue-1567-scenario-adapter-registry-preflight.md) explains the Go provider boundary.
+Check the capability set against `pyproject.toml`, `scenario_family.family_capabilities`, and ADR-071.
+Check public types against the RAES consumer inventory and registration against ADR-065.
+
 ## Issue #1748 source check
 
 [Project state and lifecycle locks](issue-1748-project-state-preflight.md) is an Explanation.

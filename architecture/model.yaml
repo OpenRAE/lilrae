@@ -172,6 +172,20 @@ components:
     packages: [internal/sshstartup]
     uses: [ssh-material]
     modules: [golang.org/x/crypto]
+  - name: scenario-adapter-api
+    layer: core
+    responsibility: Defines the scenario adapter API, the provider registry, provider selection, the release-set check, and the admitted family trial.
+    packages: [adapter]
+    uses: [canonical-forms]
+    modules: [github.com/OpenRAE/rae/implementations/go, golang.org/x/mod]
+    test_uses: [scenario-adapter-fakes]
+    test_modules: [github.com/google/go-cmp]
+  - name: scenario-adapter-fakes
+    layer: core
+    responsibility: Gives typed fake scenario adapter providers that count calls and return set results.
+    packages: [internal/adaptertest]
+    uses: [scenario-adapter-api]
+    modules: [github.com/OpenRAE/rae/implementations/go]
   - name: conformance-suite
     layer: tools
     responsibility: Runs the black-box contract cases against an installed lilrae binary.
@@ -186,7 +200,7 @@ components:
 
 # Packages that other modules can import. Each importable package outside
 # internal/ must be listed here.
-public: []
+public: [adapter]
 
 # Directories of third-party source in the repository. Their Go files are not
 # first-party code.

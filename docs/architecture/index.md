@@ -97,6 +97,7 @@ Current explanations and successor ADRs determine which design remains applicabl
 - [Issue #1749 Project Environment and Credential Sources](issue-1749-go-env-credentials-design.md)
 - [Issue #1750 SOC Certificate Verification and Issuance Design](issue-1750-go-soc-certificates-design.md)
 - [Issue #1751 SSH Design](issue-1751-go-ssh-design.md)
+- [Issue #1567 Go Scenario Adapter API and Provider Selection](issue-1567-scenario-adapter-registry-preflight.md)
 - [Issue #1559 Configuration, State, and Key Material Design](issue-1559-go-config-state-keys-design.md)
 - [Issue #1559 Configuration and Trust Boundaries (CLI-007)](issue-1559-config-trust-preflight.md)
 - [Issue #1559 Strict Configuration Validation (CLI-002)](issue-1559-strict-config-preflight.md)
