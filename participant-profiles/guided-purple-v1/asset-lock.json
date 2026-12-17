@@ -55,7 +55,7 @@
       "asset_id": "mcp-red-dependencies",
       "kind": "project-file",
       "source": "mcp/mcp-red/package-lock.json",
-      "sha256": "da43658c7fc1a8a311a2d5cc0b8fee467025d5f44d3965cfe3a6b36b12195f2a"
+      "sha256": "df917c61ebdfc1c23c8aa193df0ef580bc1e9525f27cbc78ffc0ad61f9a0353e"
     },
     {
       "asset_id": "mcp-red-config",
@@ -73,7 +73,7 @@
       "asset_id": "mcp-indexer-dependencies",
       "kind": "project-file",
       "source": "mcp/mcp-indexer/package-lock.json",
-      "sha256": "d4079b950c09b698016b5bd43d2925696a2d3ab5ce1df09a9a21cbda3bd1c9d6"
+      "sha256": "4f14d780a40ac12f69a6604697b0202025daf379661d148cd66b45fc42cc31f5"
     },
     {
       "asset_id": "mcp-indexer-config",
@@ -91,7 +91,7 @@
       "asset_id": "mcp-wazuh-dependencies",
       "kind": "project-file",
       "source": "mcp/mcp-wazuh/package-lock.json",
-      "sha256": "281127265941bb40a57d96b5e29a2e2e4042d06baf2bf2445a8be4c632d1569c"
+      "sha256": "9f45056b3147cbce9d8b41e378d9c05775dee68b7d80c71625212607c2b8d2a7"
     },
     {
       "asset_id": "mcp-wazuh-config",

@@ -228,6 +228,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Pull Docker Hub images through the mirror
+        run: bash scripts/ci/use-docker-hub-mirror.sh
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -665,6 +667,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pull Docker Hub images through the mirror
+        run: bash scripts/ci/use-docker-hub-mirror.sh
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -806,6 +810,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Pull Docker Hub images through the mirror
+        run: bash scripts/ci/use-docker-hub-mirror.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '22.23.4'
@@ -1217,6 +1223,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Pull Docker Hub images through the mirror
+        if: contains(fromJSON(needs.changes.outputs.selected_images || '[]'), matrix.name)
+        run: bash scripts/ci/use-docker-hub-mirror.sh
       # The `docker` driver builds in the daemon's own image store, so a child
       # build resolves the parent image built in the step before it.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -1459,7 +1468,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The hosted-seat payload tests read the pinned commits in
+          # tools/workshop/stage_hosted_seat_payload.py from history.
+          fetch-depth: 0
           persist-credentials: false
+      - name: Pull Docker Hub images through the mirror
+        run: bash scripts/ci/use-docker-hub-mirror.sh
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"

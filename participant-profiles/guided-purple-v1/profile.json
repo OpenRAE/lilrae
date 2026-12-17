@@ -29,7 +29,7 @@
     "asset_lock_schema": "aptl.participant-asset-lock/v1",
     "qualification_report_schema": "aptl.participant-qualification/v1",
     "asset_lock_ref": "participant-profiles/guided-purple-v1/asset-lock.json",
-    "asset_lock_sha256": "3da0798c4b22726d99b186676bba37e555338f5c6617321da0224bafb4978be1",
+    "asset_lock_sha256": "7c26890898b87cec5ea3a680a1d908c134093d4d4291264d2993f43255e400c9",
     "qualification_report_ref": "release/qualification/guided-purple-v1.json"
   },
   "budgets": {

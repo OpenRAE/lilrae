@@ -74,21 +74,31 @@ ARG IP_ADDRESS_SHA512=0d604c2b278cdb90fbd27ac889392042d879f7f1be9da28e4dea7a86e1
 ARG UNDICI_VERSION=6.29.1
 ARG UNDICI_SHA512=12f46552dfd0a8012f5dd41e44c6147f0390b1fce90f3b7292b1b6a3018413fac1381a18bfdb85dfd673b0d0e1e254c51e14ebd973998ca91882e783d7666618
 # npm (through 12.2.1) bundles glob 13.0.6 and minimatch 10.2.5, below the
-# fixes for CVE-2026-118773 (glob 14.0.2) and CVE-2026-118764 (minimatch
-# 11.0.1). npm calls only the API that the new majors keep: minimatch(),
-# minimatch.match(), Minimatch#match, and glob(). Replace both, update
+# fixes for CVE-2026-118773 and CVE-2026-137196 (glob 14.0.6) and the
+# minimatch advisories through 11.0.7 (minimatch 11.0.10). npm calls only the
+# API that the new majors keep: minimatch(), minimatch.match(),
+# Minimatch#match, and glob(). Replace both, update
 # path-scurry and brace-expansion, which only they use, and add the new
 # minimatch dependency. Each tarball is integrity-pinned.
-ARG GLOB_MATCH_VERSION=1.0.3
-ARG GLOB_MATCH_SHA512=488ee4c8a1eae175c3468cf0fabf4695166489ad59905ae92d6f7caf6202d81a6bf18905184ddfbe3ce6c421b4c7bf00fbeebd1e60cdac3bd23180599871a928
+ARG GLOB_MATCH_VERSION=1.1.0
+ARG GLOB_MATCH_SHA512=18f9bf0dbbe4e512e68519f15c86bb9d3a4ad31b65e04d308f432c96cb8d889d45211394fb6fbd960502fdd805ec4cb84025a17c4b20c6294c44c09d1cf7c37f
 ARG BRACE_EXPANSION_VERSION=5.0.12
 ARG BRACE_EXPANSION_SHA512=628bd0debce168b308ac38cd0cc90d4b4d6d79af77aa11211b9c72f1febe47497e770dca8bee6c0a822823de368ae2d94c75a881692d830543854d3d88d12299
-ARG MINIMATCH_VERSION=11.0.3
-ARG MINIMATCH_SHA512=8a7cbfe343c41a4349439fcfbfacf79e6e856d101bcb7d86799463094264d969cd0db80f49371d23e0c3bcbaac801743e1c0f9b0cb4c85ea8f3e77a10826bc37
+ARG MINIMATCH_VERSION=11.0.10
+ARG MINIMATCH_SHA512=2f7fdc8e143913a95fb74542a7fda63b721cef8467bad2b2debcfb886c29ffac3584a70edbada0dab6df69c172c3a7818a0e4e748d27bb93e9b80d3f590b3d4f
 ARG PATH_SCURRY_VERSION=3.0.0
 ARG PATH_SCURRY_SHA512=d694db42a1f5c08c0c8bf7a5790e657854d30a4cc5b0f7205cd8f0380f181865bf5b8fe41d3dddb2c13b67a347fb3baa34b3b3381d2e683eb5ca5edc01c56182
-ARG GLOB_VERSION=14.0.3
-ARG GLOB_SHA512=035be32300b7aa9742b28e39230d76ee09e9eec3e1aa063c9544210eb02b22cf866e67da6953c5ba8cb2ed6c8b4fd10f642459ee3eda2ddc1485098759eb04a3
+ARG GLOB_VERSION=14.0.6
+ARG GLOB_SHA512=3b05e354fdacbd8e44c8b63be557a4f7a0bca8ae3782aaede31b19faa4882dd9da12224f5e477ada671f512371fd3404ad045dbb9b8ce6417aeec7ce36b6a02b
+# npm (through 12.2.3) bundles semver 7.8.5 and tar 7.5.22, below the fixes
+# for CVE-2026-137201 (semver 7.8.6) and CVE-2026-140242 (tar 7.5.24). tar
+# 7.5.24 has the same dependencies and API. Replace both. Each tarball is
+# integrity-pinned. tar 8 fixes the other tar advisories, but npm cannot use
+# it: see .trivyignore.yaml.
+ARG TAR_VERSION=7.5.24
+ARG TAR_SHA512=b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db
+ARG SEMVER_VERSION=7.8.6
+ARG SEMVER_SHA512=f65a52494e0c972de6aedaeec0bb3578b2bafa0cdbcea78117044d8c88c4fbd2ee0e959d61cb6b4254377a3d489608bb8249e9b134673e82cff03a421ea1c827
 RUN set -eu; \
     patch_bundle() { \
         package="$1"; version="$2"; digest="$3"; \
@@ -108,6 +118,8 @@ RUN set -eu; \
     patch_bundle minimatch "${MINIMATCH_VERSION}" "${MINIMATCH_SHA512}"; \
     patch_bundle path-scurry "${PATH_SCURRY_VERSION}" "${PATH_SCURRY_SHA512}"; \
     patch_bundle glob "${GLOB_VERSION}" "${GLOB_SHA512}"; \
+    patch_bundle semver "${SEMVER_VERSION}" "${SEMVER_SHA512}"; \
+    patch_bundle tar "${TAR_VERSION}" "${TAR_SHA512}"; \
     test "$(npm --version)" = "${NPM_VERSION}"
 # This image's offline cache is an APTL-owned build integration. Resolve the
 # exact compatible pack through the normal acquisition/artifact validators;
