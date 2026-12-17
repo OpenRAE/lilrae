@@ -15,8 +15,9 @@ Apply these constraints during `/implement` planning.
 - For Compose assets, container Dockerfiles, or `config/` changes, include focused contract tests.
   CI owns clean `lilrae lab stop -v && lilrae lab start` qualification on a fresh machine.
   The lab is the primary product.
-- Run targeted behavior tests and lab operations only in CI or an explicitly approved, isolated VM.
-  Use the workstation for source edits, static checks, Git, and commit hygiene.
+- Run targeted behavior tests and lab operations on the workstation only with the user's permission.
+  Otherwise run them in CI or an explicitly approved, isolated VM.
+  Without that permission, use the workstation only for source edits, static checks, Git, and commit hygiene.
   CI owns full suites, `pre-commit run --all-files`, whole-tree checks, dependency checks, and coverage.
 - Do not edit `CHANGELOG.md` or release versions.
   Use a clear Conventional Commit PR title; Release Please derives versions and release notes from it.

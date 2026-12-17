@@ -17,7 +17,7 @@ Use this guide to deliver a complete change through one pull request.
 
 Use Python 3.14, Docker with Compose, and [pre-commit](https://pre-commit.com/).
 For MCP or web work, also install the supported [Node.js toolchain](docs/getting-started/host-requirements.md).
-Keep lab execution on CI or an explicitly approved, isolated VM.
+Run the lab in CI, in an explicitly approved, isolated VM, or on the workstation with the user's permission.
 
 Set up the source checkout:
 
@@ -65,7 +65,7 @@ git add <files-you-intend-to-commit>
 pre-commit run
 ```
 
-Run behavior tests only in CI or an approved isolated VM.
+Run behavior tests in CI, in an approved isolated VM, or on the workstation with the user's permission.
 Follow [Verify a change](docs/testing/index.md) for targeted commands and consumer selection.
 CI owns full suites, coverage, whole-tree lint, dependency checks, and strict documentation builds.
 Do not run `pre-commit run --all-files` or `.pre-commit-ci.yaml` on the workstation.
