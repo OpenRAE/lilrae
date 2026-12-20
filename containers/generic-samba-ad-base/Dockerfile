@@ -1,7 +1,7 @@
 # APTL backend substrate for an authored Active Directory identity authority.
 # Domain identity and accounts are supplied later from the admitted plan; this
 # image contains no scenario-specific realm, users, groups, or credentials.
-FROM ubuntu:26.04@sha256:f144425ff09be612d6d9ad965196e9cdc23dae1f42110a8a11a3e9a8198759f7
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # Also removes the unused /usr/bin/pebble (CVE-2026-78667, -94439, -97031, -97032), as #1248 removed yarn/corepack.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
