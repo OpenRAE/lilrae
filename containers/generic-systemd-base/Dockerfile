@@ -16,7 +16,7 @@
 # read-only flag on the container's own namespace-scoped cgroup2 mount, which
 # replaces the retired cgroup-v1-era recipe (host cgroup namespace plus a
 # read-write bind of the host's /sys/fs/cgroup).
-FROM rockylinux:9@sha256:d7be1c094cc5845ee815d4632fe377514ee6ebcf8efaed6892889657e5ddaaa6
+FROM rockylinux:10@sha256:48fbd5632d0593a347f3a36b30ae857b3a4a66862a013be9d2ce47d1eb94d61c
 
 # The mirrorlist has left first-time image builds waiting on unavailable mirrors.
 # Use Rocky's own HTTPS repository so an exact candidate build has a bounded,
